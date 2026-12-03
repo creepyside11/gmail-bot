@@ -1,0 +1,4 @@
+# Минимальный набор зависимостей (pure-python, без компиляции)
+aiohttp>=3.9,<4
+aiosqlite>=0.19
+python-dotenv>=1.0
