@@ -35,7 +35,7 @@ async def test_catalog_and_private_account(app):
 
     webapp = WebhookServer(app, telegram_webhook=False).build_app()
     async with TestClient(TestServer(webapp)) as client:
-        for path in ("/", "/miniapp/", "/miniapp/assets/winter-fox.webp", "/health"):
+        for path in ("/", "/miniapp/", "/miniapp/assets/snow-coast.webp", "/health"):
             assert (await client.get(path)).status == 200
         assert (await client.post("/tg/change-me", json={})).status == 404
 

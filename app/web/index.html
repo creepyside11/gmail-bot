@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#eff6ff">
+  <meta name="theme-color" content="#f2f7fc">
   <meta name="description" content="Baltika Market — каталог, заказы и поддержка в Telegram.">
   <title>Baltika Market</title>
-  <link rel="icon" type="image/webp" href="/miniapp/assets/fox.webp">
-  <link rel="stylesheet" href="/miniapp/assets/shop.css">
+  <link rel="icon" type="image/webp" href="/miniapp/assets/snow-mark.webp">
+  <link rel="stylesheet" href="/miniapp/assets/shop.css?v=2">
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script defer src="/miniapp/assets/shop.js"></script>
+  <script defer src="/miniapp/assets/shop.js?v=2"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="shell header-layout">
       <button class="brand" type="button" data-view="shop" aria-label="Baltika Market, витрина">
-        <img src="/miniapp/assets/fox.webp" width="46" height="46" alt="">
-        <span class="brand-name">Baltika<span>Market</span></span>
+        <span class="brand-mark" aria-hidden="true"><i data-icon="snow"></i></span>
+        <span class="brand-name">Baltika <span>Market</span></span>
       </button>
       <nav class="tabs" aria-label="Разделы магазина">
         <button type="button" data-view="shop" aria-current="page"><i data-icon="store"></i>Витрина</button>
@@ -35,8 +35,8 @@
     <div id="view-shop">
       <section class="hero" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <h1 id="hero-title">Зимняя витрина<br><span>Baltika Market</span></h1>
-          <p>Выберите товар, посмотрите остаток и оформите заказ в Telegram.</p>
+          <h1 id="hero-title">Baltika Market</h1>
+          <p>Цифровые товары с оформлением<br class="hero-break"> и оплатой в Telegram.</p>
           <button type="button" class="primary" data-catalog>Смотреть каталог <i data-icon="arrow-right"></i></button>
         </div>
       </section>
@@ -83,7 +83,7 @@
       <div class="inner-hero"><h1 id="support-title">Центр помощи</h1><p>Вопросы о товарах и покупках</p></div>
       <div class="inner-content">
         <div class="support-card panel">
-          <img src="/miniapp/assets/chat.webp" width="80" height="80" alt="">
+          <img src="/miniapp/assets/snow-pines.webp" width="80" height="80" alt="">
           <div><h2>Поддержка в Telegram</h2><p>Укажите номер заказа, если вы уже оформили покупку.</p></div>
           <button type="button" class="primary" data-telegram="support">Написать <i data-icon="arrow-right"></i></button>
         </div>
@@ -110,6 +110,7 @@
     <article class="product">
       <button type="button" class="product-art" data-product>
         <img alt="" width="512" height="512" loading="lazy">
+        <span class="product-symbol"><i data-icon="mail"></i></span>
         <span class="badge"></span>
       </button>
       <div class="product-body">
@@ -117,7 +118,7 @@
         <p class="product-meta"></p>
         <div class="product-bottom">
           <strong></strong>
-          <button type="button" class="product-link" data-product>Подробнее <i data-icon="arrow-right"></i></button>
+          <button type="button" class="product-link" data-product><span>Подробнее</span><i data-icon="arrow-right"></i></button>
         </div>
       </div>
     </article>
