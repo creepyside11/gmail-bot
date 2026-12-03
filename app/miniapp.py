@@ -63,6 +63,7 @@ class MiniApp:
         return web.json_response({
             "shop_name": settings.get("shop_name", "Baltika Market"),
             "bot_username": self.app.bot_username,
+            "support_username": settings.get("support_username", "").strip().lstrip("@"),
             "maintenance": maintenance,
             "products": [
                 {
@@ -72,7 +73,7 @@ class MiniApp:
                     "warranty": entry["warranty"],
                     "price_kop": entry["price_kop"],
                     "stock": entry["stock_available"],
-                    "art": PRODUCT_ART.get(entry["code"], "mail"),
+                    "art": PRODUCT_ART.get(entry["code"], "mail" if "gmail" in entry["title"].casefold() else "generic"),
                 }
                 for entry in products
             ],

@@ -24,6 +24,8 @@ def signed_init_data(user_id, token, *, age=0):
 async def test_catalog_and_private_account(app):
     app.config = replace(app.config, mini_app_url="https://baltikamarket.bothost.tech/miniapp/")
     product, hidden, *_ = await app.repo.list_products(active_only=True)
+    digital_id = await app.repo.create_product("Цифровой товар", 20000, code="digital-test")
+    await app.settings.set("support_username", "test_shop_support")
     await app.repo.update_product(hidden["id"], is_active=0)
     await app.repo.add_stock(product["id"], ["demo@example.invalid:preview-only"])
     await app.repo.ensure_user(100, None, "Покупатель")
@@ -35,14 +37,17 @@ async def test_catalog_and_private_account(app):
 
     webapp = WebhookServer(app, telegram_webhook=False).build_app()
     async with TestClient(TestServer(webapp)) as client:
-        for path in ("/", "/miniapp/", "/miniapp/assets/snow-coast.webp", "/health"):
+        for path in ("/", "/miniapp/", "/miniapp/assets/baltika-logo.webp", "/miniapp/assets/gmail-fresh.webp", "/health"):
             assert (await client.get(path)).status == 200
         assert (await client.post("/tg/change-me", json={})).status == 404
 
         response = await client.get("/miniapp/api/catalog")
         catalog = await response.json()
-        assert {item["id"] for item in catalog["products"]} == {product["id"], 3}
+        assert {item["id"] for item in catalog["products"]} == {product["id"], 3, digital_id}
         assert catalog["products"][0]["stock"] == 1
+        assert catalog["products"][0]["art"] == "mail"
+        assert catalog["products"][-1]["art"] == "generic"
+        assert catalog["support_username"] == "test_shop_support"
         assert "preview-only" not in await response.text()
 
         path = "/miniapp/api/account"

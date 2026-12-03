@@ -6,23 +6,23 @@
   <meta name="theme-color" content="#f2f7fc">
   <meta name="description" content="Baltika Market — каталог, заказы и поддержка в Telegram.">
   <title>Baltika Market</title>
-  <link rel="icon" type="image/webp" href="/miniapp/assets/snow-mark.webp">
-  <link rel="stylesheet" href="/miniapp/assets/shop.css?v=2">
+  <link rel="icon" type="image/webp" href="/miniapp/assets/baltika-logo.webp">
+  <link rel="stylesheet" href="/miniapp/assets/shop.css?v=3">
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script defer src="/miniapp/assets/shop.js?v=2"></script>
+  <script defer src="/miniapp/assets/shop.js?v=3"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="shell header-layout">
       <button class="brand" type="button" data-view="shop" aria-label="Baltika Market, витрина">
-        <span class="brand-mark" aria-hidden="true"><i data-icon="snow"></i></span>
+        <img class="brand-mark" src="/miniapp/assets/baltika-logo.webp" width="44" height="44" alt="">
         <span class="brand-name">Baltika <span>Market</span></span>
       </button>
       <nav class="tabs" aria-label="Разделы магазина">
         <button type="button" data-view="shop" aria-current="page"><i data-icon="store"></i>Витрина</button>
         <button type="button" data-view="orders"><i data-icon="orders"></i>Заказы</button>
         <button type="button" data-view="profile"><i data-icon="user"></i>Профиль</button>
-        <button type="button" data-view="support"><i data-icon="chat"></i>Помощь</button>
+        <button type="button" data-view="support"><i data-icon="chat"></i>Поддержка</button>
       </nav>
       <button type="button" class="header-action" id="header-account" data-view="profile">
         <i data-icon="user"></i><span id="header-account-label">Войти через Telegram</span>
@@ -62,10 +62,10 @@
 
       <aside class="support-banner">
         <div>
-          <h2>Нужна помощь?</h2>
-          <p>Ответим на вопросы о товаре, оплате и заказе.</p>
+          <h2>Поддержка магазина</h2>
+          <p>Вопросы о товарах, оплате и заказах.</p>
         </div>
-        <button type="button" class="secondary" data-view="support">Центр помощи <i data-icon="arrow-right"></i></button>
+        <button type="button" class="secondary" data-view="support">Связаться <i data-icon="arrow-right"></i></button>
       </aside>
     </div>
 
@@ -80,13 +80,13 @@
     </section>
 
     <section class="inner-view" id="view-support" aria-labelledby="support-title" hidden>
-      <div class="inner-hero"><h1 id="support-title">Центр помощи</h1><p>Вопросы о товарах и покупках</p></div>
+      <div class="inner-hero support-hero">
+        <h1 id="support-title">Поддержка</h1>
+        <p>Напишите нам в Telegram. Если вопрос о покупке, укажите номер заказа.</p>
+        <button type="button" class="secondary" data-telegram="support"><i data-icon="chat"></i> Написать в Telegram</button>
+        <p id="support-handle" hidden></p>
+      </div>
       <div class="inner-content">
-        <div class="support-card panel">
-          <img src="/miniapp/assets/snow-pines.webp" width="80" height="80" alt="">
-          <div><h2>Поддержка в Telegram</h2><p>Укажите номер заказа, если вы уже оформили покупку.</p></div>
-          <button type="button" class="primary" data-telegram="support">Написать <i data-icon="arrow-right"></i></button>
-        </div>
         <div class="panel faq">
           <details><summary>Как оформить заказ?</summary><p>Откройте карточку товара и нажмите «Оформить в Telegram». В боте выберите количество и доступный способ оплаты.</p></details>
           <details><summary>Где посмотреть статус?</summary><p>Откройте раздел «Заказы». Нажмите на нужный заказ, чтобы перейти к подробностям в боте.</p></details>
@@ -108,9 +108,8 @@
 
   <template id="product-template">
     <article class="product">
-      <button type="button" class="product-art" data-product>
+      <button type="button" class="product-art ice-action" aria-haspopup="dialog" data-product>
         <img alt="" width="512" height="512" loading="lazy">
-        <span class="product-symbol"><i data-icon="mail"></i></span>
         <span class="badge"></span>
       </button>
       <div class="product-body">
@@ -118,7 +117,7 @@
         <p class="product-meta"></p>
         <div class="product-bottom">
           <strong></strong>
-          <button type="button" class="product-link" data-product><span>Подробнее</span><i data-icon="arrow-right"></i></button>
+          <button type="button" class="product-link ice-action" aria-haspopup="dialog" data-product><span>Подробнее</span><i data-icon="arrow-right"></i></button>
         </div>
       </div>
     </article>

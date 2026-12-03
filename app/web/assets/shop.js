@@ -1,6 +1,7 @@
 "use strict";
 
 const telegram = window.Telegram?.WebApp;
+const telegramBack = telegram?.initData && telegram.isVersionAtLeast?.("6.1") ? telegram.BackButton : null;
 const preview = window.BALTIKA_PREVIEW;
 const $ = (selector, root = document) => root.querySelector(selector);
 const icons = {
@@ -12,9 +13,6 @@ const icons = {
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/>',
   snow: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 3.5l3 2 3-2M9 20.5l3-2 3 2"/>',
-  mail: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/>',
-  shield: '<path d="M12 22c4-2 8-6 8-11V6l-8-4-8 4v5c0 5 4 9 8 11Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
-  globe: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
 };
 
 function hydrateIcons(root) {
@@ -44,10 +42,11 @@ const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "sh
 const plural = new Intl.PluralRules("ru-RU");
 const currency = (kop) => moneyFormat.format(kop / 100);
 const date = (timestamp) => dateFormat.format(new Date(timestamp * 1000));
-const productArt = { mail: "snow-drift", shield: "snow-frost", gift: "snow-ice" };
-const productSymbols = { mail: "mail", shield: "shield", gift: "globe" };
+const productArt = { mail: "gmail-fresh", shield: "gmail-aged", gift: "gmail-usa" };
 const asset = (name) => preview?.assets[name] ?? "/miniapp/assets/" + name + ".webp";
-const artSource = (art) => asset(productArt[art] || "snow-drift");
+const artSource = (art) => asset(productArt[art] || "digital-product");
+const telegramName = (value) => typeof value === "string" && /^[a-z\d_]{5,32}$/i.test(value) ? value : "";
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 let products = [];
 let catalogReady = false;
@@ -58,9 +57,11 @@ let account;
 let accountRequest;
 let accountError = "";
 let bot = "";
+let support = "";
 let view = "shop";
 let availability = "all";
 let toastTimer;
+let productButton;
 const dialog = $("#product-dialog");
 
 function notice(message) {
@@ -84,7 +85,10 @@ function loadCatalog() {
     .then((result) => {
       products = result.products;
       maintenance = result.maintenance;
-      bot = /^[a-z\d_]{5,32}$/i.test(result.bot_username) ? result.bot_username : "";
+      bot = telegramName(result.bot_username);
+      support = telegramName(result.support_username);
+      $("#support-handle").hidden = !support;
+      $("#support-handle").textContent = support ? "@" + support : "";
       if (result.shop_name) {
         document.title = result.shop_name;
         $("#hero-title").textContent = result.shop_name;
@@ -128,7 +132,6 @@ function renderCatalog() {
   for (const product of matches) {
     const card = $("#product-template").content.cloneNode(true);
     $(".product-art img", card).src = artSource(product.art);
-    $(".product-symbol i", card).dataset.icon = productSymbols[product.art] || "mail";
     $(".product-art", card).setAttribute("aria-label", product.title + " — подробнее");
     $(".product h3", card).textContent = product.title;
     $(".product-meta", card).textContent = product.warranty ? "Гарантия · " + product.warranty : "Цена за 1 шт.";
@@ -142,19 +145,28 @@ function renderCatalog() {
   }
 }
 
+function showProduct(button) {
+  if (productButton || dialog.open) return;
+  const id = Number(button.dataset.product);
+  if (reducedMotion.matches) {
+    openProduct(id);
+    return;
+  }
+  productButton = button;
+  button.classList.add("is-freezing");
+  window.setTimeout(() => {
+    button.classList.remove("is-freezing");
+    productButton = null;
+    if (view === "shop" && button.isConnected) openProduct(id);
+  }, 320);
+}
+
 function openProduct(id) {
   const product = products.find((entry) => entry.id === id);
   if (!product) return;
   const image = element("img", "dialog-image");
   image.src = artSource(product.art);
   image.alt = "";
-  const picture = element("div", "dialog-picture");
-  const symbol = element("span", "product-symbol");
-  const icon = element("i");
-  icon.dataset.icon = productSymbols[product.art] || "mail";
-  symbol.append(icon);
-  picture.append(image, symbol);
-  hydrateIcons(picture);
   const body = element("div", "dialog-body");
   const name = element("h2", "", product.title);
   name.id = "dialog-title";
@@ -171,9 +183,10 @@ function openProduct(id) {
   const message = element("p", "dialog-message");
   message.setAttribute("role", "status");
   message.hidden = true;
-  body.append(cta, message);
-  $("#dialog-content").replaceChildren(picture, body);
+  body.append(cta, action("Написать в поддержку", "dialog-support", { "data-telegram": "support" }), message);
+  $("#dialog-content").replaceChildren(image, body);
   dialog.showModal();
+  telegramBack?.show();
 }
 
 function loadAccount() {
@@ -228,8 +241,8 @@ function renderAccount() {
   avatar.height = 64;
   avatar.alt = "";
   avatar.referrerPolicy = "no-referrer";
-  avatar.src = account.photo_url?.startsWith("https://") ? account.photo_url : asset("snow-mark");
-  avatar.addEventListener("error", () => { avatar.src = asset("snow-mark"); }, { once: true });
+  avatar.src = account.photo_url?.startsWith("https://") ? account.photo_url : asset("baltika-logo");
+  avatar.addEventListener("error", () => { avatar.src = asset("baltika-logo"); }, { once: true });
   const identity = element("div", "panel profile-card");
   const nameBox = element("div");
   nameBox.append(element("h2", "", account.name));
@@ -263,7 +276,8 @@ function renderAccount() {
 }
 
 function openBot(payload) {
-  if (preview || !bot) {
+  const contact = payload === "support" ? support : "";
+  if (preview || !(contact || bot)) {
     const message = preview ? "В предпросмотре переход в бот отключён." : "Не удалось получить ссылку на бота. Обновите страницу.";
     if (dialog.open) {
       const note = $(".dialog-message", dialog);
@@ -272,7 +286,8 @@ function openBot(payload) {
     } else notice(message);
     return;
   }
-  const link = "https://t.me/" + bot + (payload === "home" ? "" : "?start=" + encodeURIComponent(payload));
+  const path = contact || bot + (payload === "home" ? "" : "?start=" + encodeURIComponent(payload));
+  const link = "https://t.me/" + path;
   if (telegram?.initData && telegram.openTelegramLink) telegram.openTelegramLink(link);
   else window.location.assign(link);
 }
@@ -284,10 +299,8 @@ function showView(next) {
     else tab.removeAttribute("aria-current");
   }
   view = next;
-  if (telegram?.initData && telegram.isVersionAtLeast?.("6.1")) {
-    if (view === "shop") telegram.BackButton.hide();
-    else telegram.BackButton.show();
-  }
+  if (view === "shop") telegramBack?.hide();
+  else telegramBack?.show();
   if (next === "profile" || next === "orders") loadAccount();
   window.scrollTo(0, 0);
 }
@@ -300,7 +313,7 @@ document.addEventListener("click", (event) => {
     if (view !== "shop") showView("shop");
     const title = $("#catalog-title");
     title.focus({ preventScroll: true });
-    $("#catalog").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    $("#catalog").scrollIntoView({ behavior: reducedMotion.matches ? "instant" : "smooth" });
   } else if (data.view) showView(data.view);
   else if (data.stock) {
     availability = data.stock;
@@ -308,13 +321,14 @@ document.addEventListener("click", (event) => {
       option.setAttribute("aria-pressed", String(option === button));
     }
     renderCatalog();
-  } else if (data.product) openProduct(Number(data.product));
+  } else if (data.product) showProduct(button);
   else if (data.close !== undefined) dialog.close();
   else if (data.telegram) openBot(data.telegram);
   else if (data.retry === "catalog") loadCatalog();
   else if (data.retry === "account") loadAccount();
 });
 dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+dialog.addEventListener("close", () => { if (view === "shop") telegramBack?.hide(); });
 $("#catalog-search").addEventListener("input", renderCatalog);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && !preview) {
@@ -330,7 +344,7 @@ if (preview) {
 } else if (telegram?.initData) {
   telegram.ready();
   telegram.expand();
-  if (telegram.isVersionAtLeast?.("6.1")) telegram.BackButton.onClick(() => {
+  telegramBack?.onClick(() => {
     if (dialog.open) dialog.close();
     else showView("shop");
   });
