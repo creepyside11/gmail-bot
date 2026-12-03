@@ -23,6 +23,22 @@ async def send_main_menu(ctx) -> None:
 async def cmd_start(ctx) -> None:
     payload = ctx.command_args
 
+    if ctx.message.chat.type == "private":
+        if payload.startswith("product_") and payload[8:].isascii() and payload[8:].isdigit() and len(payload) <= 26:
+            from app.handlers.user.shop import open_product
+
+            await ctx.fsm.set(None)
+            await open_product(ctx, int(payload[8:]))
+            return
+        if payload.startswith("order_") and payload[6:].isascii() and payload[6:].isdigit() and len(payload) <= 24:
+            from app.handlers.user.orders import send_order_card
+
+            await send_order_card(ctx, int(payload[6:]))
+            return
+        if payload == "support":
+            await show_support(ctx)
+            return
+
     if payload.startswith("ref") and payload[3:].isdigit():
         referrer_id = int(payload[3:])
         if referrer_id != ctx.user_id:
@@ -86,6 +102,10 @@ async def cb_faq(ctx) -> None:
 @router.callback(Callback("m:support"))
 async def cb_support(ctx) -> None:
     await ctx.answer()
+    await show_support(ctx)
+
+
+async def show_support(ctx) -> None:
     username = ctx.settings.get("support_username", "").lstrip("@")
     keyboard = Keyboard()
     if username:

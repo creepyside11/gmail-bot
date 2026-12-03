@@ -14,9 +14,10 @@ log = logging.getLogger(__name__)
 
 
 class WebhookServer:
-    def __init__(self, app: Any) -> None:
+    def __init__(self, app: Any, *, telegram_webhook: bool = True) -> None:
         self.app = app
         self.config = app.config
+        self.telegram_webhook = telegram_webhook
         self.runner: web.AppRunner | None = None
         self.site: web.TCPSite | None = None
         self._tasks: set[asyncio.Task] = set()
@@ -24,12 +25,18 @@ class WebhookServer:
     # ------------------------------------------------------------------
     def build_app(self) -> web.Application:
         server = web.Application()
-        path = "/" + self.config.webhook_path.strip("/")
-        server.router.add_post(f"{path}/{{secret}}", self._telegram_webhook)
+        if self.telegram_webhook:
+            path = "/" + self.config.webhook_path.strip("/")
+            server.router.add_post(f"{path}/{{secret}}", self._telegram_webhook)
         server.router.add_post("/pay/crypto", self._crypto_callback)
         server.router.add_post("/pay/platega", self._platega_callback)
         server.router.add_get("/health", self._health)
-        server.router.add_get("/", self._health)
+        if self.config.mini_app_url:
+            from app.miniapp import MiniApp
+
+            MiniApp(self.app).register(server.router)
+        else:
+            server.router.add_get("/", self._health)
         return server
 
     async def start(self) -> None:
@@ -42,6 +49,8 @@ class WebhookServer:
             "HTTP-сервер слушает %s:%s", self.config.webhook_host, self.config.webhook_port
         )
 
+        if not self.telegram_webhook:
+            return
         if self.config.webhook_base_url:
             try:
                 await self.app.api.set_webhook(

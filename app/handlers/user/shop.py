@@ -114,11 +114,19 @@ async def cb_open_product(ctx) -> None:
     if len(parts) < 3 or not parts[2].isdigit():
         await ctx.answer("Товар не найден", alert=True)
         return
-    product = await ctx.repo.get_product(int(parts[2]))
+    await open_product(ctx, int(parts[2]))
+
+
+async def open_product(ctx, product_id: int) -> None:
+    product = await ctx.repo.get_product(product_id)
     if not product or not product.get("is_active"):
-        await ctx.answer("Товар недоступен", alert=True)
+        if ctx.is_callback:
+            await ctx.answer("Товар недоступен", alert=True)
+        else:
+            await ctx.reply("Товар недоступен.", Keyboard().row(btn("🛒 Каталог", "m:shop")))
         return
-    await ctx.answer()
+    if ctx.is_callback:
+        await ctx.answer()
     await ctx.fsm.update(product_id=int(product["id"]), qty=1)
     text, keyboard = await product_card(ctx, product, 1)
     await ctx.show(text, keyboard)

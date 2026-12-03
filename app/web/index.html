@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#eff6ff">
+  <meta name="description" content="Baltika Market — каталог, заказы и поддержка в Telegram.">
+  <title>Baltika Market</title>
+  <link rel="icon" type="image/webp" href="/miniapp/assets/fox.webp">
+  <link rel="stylesheet" href="/miniapp/assets/shop.css">
+  <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script defer src="/miniapp/assets/shop.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-layout">
+      <button class="brand" type="button" data-view="shop" aria-label="Baltika Market, витрина">
+        <img src="/miniapp/assets/fox.webp" width="46" height="46" alt="">
+        <span class="brand-name">Baltika<span>Market</span></span>
+      </button>
+      <nav class="tabs" aria-label="Разделы магазина">
+        <button type="button" data-view="shop" aria-current="page"><i data-icon="store"></i>Витрина</button>
+        <button type="button" data-view="orders"><i data-icon="orders"></i>Заказы</button>
+        <button type="button" data-view="profile"><i data-icon="user"></i>Профиль</button>
+        <button type="button" data-view="support"><i data-icon="chat"></i>Помощь</button>
+      </nav>
+      <button type="button" class="header-action" id="header-account" data-view="profile">
+        <i data-icon="user"></i><span id="header-account-label">Войти через Telegram</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="shell main-layout">
+    <p class="demo-label" id="demo-label" hidden><i data-icon="snow"></i> Предпросмотр · демо-товары и заказы</p>
+    <div id="view-shop">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <h1 id="hero-title">Зимняя витрина<br><span>Baltika Market</span></h1>
+          <p>Выберите товар, посмотрите остаток и оформите заказ в Telegram.</p>
+          <button type="button" class="primary" data-catalog>Смотреть каталог <i data-icon="arrow-right"></i></button>
+        </div>
+      </section>
+
+      <section class="catalog" id="catalog" aria-labelledby="catalog-title">
+        <div class="section-top">
+          <div class="section-title">
+            <h2 id="catalog-title" tabindex="-1">Каталог</h2>
+            <span class="catalog-count" id="catalog-count" hidden></span>
+          </div>
+          <label class="search">
+            <i data-icon="search"></i>
+            <input id="catalog-search" type="search" placeholder="Поиск по каталогу" aria-label="Поиск по каталогу">
+          </label>
+        </div>
+        <div class="filter-options" aria-label="Фильтр наличия">
+          <button type="button" data-stock="all" aria-pressed="true">Все товары</button>
+          <button type="button" data-stock="available" aria-pressed="false"><span class="green-dot"></span>В наличии</button>
+        </div>
+        <p id="catalog-status" class="status-text" role="status">Загружаем каталог…</p>
+        <div class="products" id="products"></div>
+      </section>
+
+      <aside class="support-banner">
+        <div>
+          <h2>Нужна помощь?</h2>
+          <p>Ответим на вопросы о товаре, оплате и заказе.</p>
+        </div>
+        <button type="button" class="secondary" data-view="support">Центр помощи <i data-icon="arrow-right"></i></button>
+      </aside>
+    </div>
+
+    <section class="inner-view" id="view-orders" aria-labelledby="orders-title" hidden>
+      <div class="inner-hero"><h1 id="orders-title">Мои заказы</h1><p>Покупки и их текущие статусы</p></div>
+      <div id="orders-content" class="inner-content" aria-live="polite"></div>
+    </section>
+
+    <section class="inner-view" id="view-profile" aria-labelledby="profile-title" hidden>
+      <div class="inner-hero"><h1 id="profile-title">Профиль</h1><p>Ваш аккаунт и баланс магазина</p></div>
+      <div id="profile-content" class="inner-content" aria-live="polite"></div>
+    </section>
+
+    <section class="inner-view" id="view-support" aria-labelledby="support-title" hidden>
+      <div class="inner-hero"><h1 id="support-title">Центр помощи</h1><p>Вопросы о товарах и покупках</p></div>
+      <div class="inner-content">
+        <div class="support-card panel">
+          <img src="/miniapp/assets/chat.webp" width="80" height="80" alt="">
+          <div><h2>Поддержка в Telegram</h2><p>Укажите номер заказа, если вы уже оформили покупку.</p></div>
+          <button type="button" class="primary" data-telegram="support">Написать <i data-icon="arrow-right"></i></button>
+        </div>
+        <div class="panel faq">
+          <details><summary>Как оформить заказ?</summary><p>Откройте карточку товара и нажмите «Оформить в Telegram». В боте выберите количество и доступный способ оплаты.</p></details>
+          <details><summary>Где посмотреть статус?</summary><p>Откройте раздел «Заказы». Нажмите на нужный заказ, чтобы перейти к подробностям в боте.</p></details>
+          <details><summary>Где посмотреть условия гарантии?</summary><p>Условия указаны в описании товара. Если возникла проблема, отправьте номер заказа в поддержку.</p></details>
+        </div>
+      </div>
+    </section>
+
+    <footer><span>Baltika Market</span><button type="button" data-view="support">Помощь покупателям</button></footer>
+  </main>
+
+  <dialog id="product-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-shell">
+      <button type="button" class="icon-button dialog-close" aria-label="Закрыть" data-close><i data-icon="close"></i></button>
+      <div id="dialog-content"></div>
+    </div>
+  </dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <template id="product-template">
+    <article class="product">
+      <button type="button" class="product-art" data-product>
+        <img alt="" width="512" height="512" loading="lazy">
+        <span class="badge"></span>
+      </button>
+      <div class="product-body">
+        <h3></h3>
+        <p class="product-meta"></p>
+        <div class="product-bottom">
+          <strong></strong>
+          <button type="button" class="product-link" data-product>Подробнее <i data-icon="arrow-right"></i></button>
+        </div>
+      </div>
+    </article>
+  </template>
+</body>
+</html>

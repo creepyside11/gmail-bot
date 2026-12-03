@@ -63,6 +63,7 @@ class Config:
     webhook_secret: str = "change-me"
     webhook_host: str = "0.0.0.0"
     webhook_port: int = 8080
+    mini_app_url: str = ""
 
     # Telegram Bot API (можно подменить на локальный сервер Bot API)
     telegram_api_base: str = "https://api.telegram.org"
@@ -134,7 +135,8 @@ def load_config() -> Config:
         webhook_path=_env("WEBHOOK_PATH", "/tg"),
         webhook_secret=_env("WEBHOOK_SECRET", "change-me"),
         webhook_host=_env("WEBHOOK_HOST", "0.0.0.0"),
-        webhook_port=_env_int("WEBHOOK_PORT", 8080),
+        webhook_port=_env_int("PORT", _env_int("WEBHOOK_PORT", 8080)),
+        mini_app_url=_env("MINI_APP_URL"),
         telegram_api_base=_env("TELEGRAM_API_BASE", "https://api.telegram.org"),
         crypto_token=_env("CRYPTO_PAY_TOKEN"),
         crypto_api_base=_env("CRYPTO_PAY_API_BASE", "https://pay.crypt.bot/api"),

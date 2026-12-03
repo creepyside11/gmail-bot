@@ -8,6 +8,9 @@ from app.utils import fmt_money, h
 
 def main_menu_keyboard(ctx) -> Keyboard:
     keyboard = Keyboard()
+    message = ctx.message or (ctx.callback.message if ctx.callback else None)
+    if ctx.config.mini_app_url and message and message.chat.type == "private":
+        keyboard.row(btn("❄️ Открыть Baltika Market", web_app=ctx.config.mini_app_url))
     keyboard.row(btn("🛒 Купить аккаунты", "m:shop"))
     keyboard.row(btn("📦 Мои заказы", "m:orders"), btn("👤 Профиль", "m:profile"))
     keyboard.row(btn("💳 Пополнить баланс", "m:topup"))

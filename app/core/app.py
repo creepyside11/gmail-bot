@@ -69,6 +69,15 @@ class Application:
 
         setup_routers(self)
         await self._register_commands()
+        if self.config.mini_app_url:
+            try:
+                await self.api.call("setChatMenuButton", menu_button={
+                    "type": "web_app",
+                    "text": "Магазин",
+                    "web_app": {"url": self.config.mini_app_url},
+                })
+            except TelegramError as error:
+                log.warning("Не удалось установить кнопку магазина: %s", error)
 
         self._ready = True
         log.info("Приложение готово, обработчиков: %s", self.router.handlers_count)
@@ -283,15 +292,22 @@ class Application:
         self._background.append(asyncio.create_task(self._fsm_gc_loop(), name="fsm-gc"))
 
     async def run_polling(self) -> None:
+        from app.webhook import WebhookServer
+
         await self.setup()
+        server = WebhookServer(self, telegram_webhook=False) if self.config.mini_app_url else None
         try:
-            await self.api.delete_webhook()
-        except TelegramError as error:
-            log.warning("deleteWebhook: %s", error)
-        self.start_background()
-        try:
+            try:
+                await self.api.delete_webhook()
+            except TelegramError as error:
+                log.warning("deleteWebhook: %s", error)
+            if server:
+                await server.start()
+            self.start_background()
             await self.poll()
         finally:
+            if server:
+                await server.stop()
             await self.shutdown()
 
     async def run_webhook(self) -> None:
@@ -299,9 +315,9 @@ class Application:
 
         await self.setup()
         server = WebhookServer(self)
-        await server.start()
-        self.start_background()
         try:
+            await server.start()
+            self.start_background()
             await self._stop.wait()
         finally:
             await server.stop()
