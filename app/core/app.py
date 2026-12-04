@@ -59,15 +59,21 @@ class Application:
         await self.payments.setup()
 
         try:
-            me = await self.api.get_me()
+            me = await asyncio.wait_for(self.api.get_me(), timeout=10)
             self.bot_username = (me or {}).get("username") or ""
             log.info("Бот: @%s (id=%s)", self.bot_username, (me or {}).get("id"))
         except TelegramError as error:
             log.warning("Не удалось получить данные бота: %s", error)
+        except asyncio.TimeoutError:
+            log.warning("Telegram не ответил на getMe за 10 секунд")
 
         from app.handlers import setup_routers
 
         setup_routers(self)
+        self._ready = True
+        log.info("Приложение готово, обработчиков: %s", self.router.handlers_count)
+
+    async def _configure_telegram_menu(self) -> None:
         await self._register_commands()
         if self.config.mini_app_url:
             try:
@@ -78,9 +84,6 @@ class Application:
                 })
             except TelegramError as error:
                 log.warning("Не удалось установить кнопку магазина: %s", error)
-
-        self._ready = True
-        log.info("Приложение готово, обработчиков: %s", self.router.handlers_count)
 
     async def shutdown(self) -> None:
         self._stop.set()
@@ -289,20 +292,23 @@ class Application:
     def start_background(self) -> None:
         if self.payments:
             self.payments.start()
+        self._background.append(asyncio.create_task(self._configure_telegram_menu(), name="telegram-menu"))
         self._background.append(asyncio.create_task(self._fsm_gc_loop(), name="fsm-gc"))
 
     async def run_polling(self) -> None:
         from app.webhook import WebhookServer
 
-        await self.setup()
         server = WebhookServer(self, telegram_webhook=False) if self.config.mini_app_url else None
         try:
-            try:
-                await self.api.delete_webhook()
-            except TelegramError as error:
-                log.warning("deleteWebhook: %s", error)
+            await self.setup()
             if server:
                 await server.start()
+            try:
+                await asyncio.wait_for(self.api.delete_webhook(drop_pending_updates=False), timeout=10)
+            except TelegramError as error:
+                log.warning("deleteWebhook: %s", error)
+            except asyncio.TimeoutError:
+                log.warning("Telegram не ответил на deleteWebhook за 10 секунд")
             self.start_background()
             await self.poll()
         finally:
@@ -313,9 +319,9 @@ class Application:
     async def run_webhook(self) -> None:
         from app.webhook import WebhookServer
 
-        await self.setup()
         server = WebhookServer(self)
         try:
+            await self.setup()
             await server.start()
             self.start_background()
             await self._stop.wait()

@@ -14,7 +14,6 @@ from config import load_config
 
 
 def setup_logging(level: str, log_file) -> None:
-    log_file.parent.mkdir(parents=True, exist_ok=True)
     formatter = logging.Formatter(
         "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
     )
@@ -25,11 +24,15 @@ def setup_logging(level: str, log_file) -> None:
     console.setFormatter(formatter)
     root.addHandler(console)
 
-    file_handler = RotatingFileHandler(
-        log_file, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
-    )
-    file_handler.setFormatter(formatter)
-    root.addHandler(file_handler)
+    try:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        file_handler = RotatingFileHandler(
+            log_file, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
+        )
+        file_handler.setFormatter(formatter)
+        root.addHandler(file_handler)
+    except OSError as error:
+        root.warning("Логи пишутся в консоль: не удалось открыть файл журнала (%s)", type(error).__name__)
 
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
 
@@ -45,7 +48,7 @@ def print_banner(config) -> None:
     print(f"  Platega:      {'подключён' if config.has_platega else 'нет ключей'}")
     if config.mock_payments:
         print("  ⚠️  ДЕМО-платежи включены (реальные деньги не списываются)")
-    print("=" * 60)
+    print("=" * 60, flush=True)
 
 
 async def async_main(args) -> int:

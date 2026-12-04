@@ -51,7 +51,7 @@ class TelegramAPI:
         async with self._session_lock:
             if self._session is None or self._session.closed:
                 self._session = aiohttp.ClientSession(
-                    timeout=aiohttp.ClientTimeout(total=None),
+                    timeout=aiohttp.ClientTimeout(total=self._timeout, connect=min(self._timeout, 10)),
                     headers={"User-Agent": "gmail-shop-bot/1.0"},
                 )
             return self._session
@@ -95,7 +95,7 @@ class TelegramAPI:
                         data = {"ok": False, "error_code": response.status, "description": "invalid response"}
             except (aiohttp.ClientError, asyncio.TimeoutError) as error:
                 if attempt >= _retries:
-                    raise TelegramError(method, 0, f"сетевая ошибка: {error}") from error
+                    raise TelegramError(method, 0, f"сетевая ошибка: {type(error).__name__}") from None
                 await asyncio.sleep(1.5 * (attempt + 1))
                 continue
 
@@ -278,11 +278,11 @@ class TelegramAPI:
             url=url,
             secret_token=secret_token,
             allowed_updates=list(allowed_updates),
-            drop_pending_updates=True,
+            drop_pending_updates=False,
         )
         return True
 
-    async def delete_webhook(self, drop_pending_updates: bool = True) -> bool:
+    async def delete_webhook(self, drop_pending_updates: bool = False) -> bool:
         await self.call("deleteWebhook", drop_pending_updates=drop_pending_updates)
         return True
 

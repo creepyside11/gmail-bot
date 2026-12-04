@@ -6,7 +6,7 @@ import asyncio
 import aiohttp
 from aiohttp.test_utils import TestServer
 
-from tests.conftest import make_message
+from tests.conftest import FakeAPI, make_message
 
 
 async def test_health_and_auth(app):
@@ -63,3 +63,33 @@ async def test_polling_loop(app):
     await app.poll()
     await asyncio.sleep(0.2)
     assert "Baltika Market" in app.api.last_text(100)
+
+
+async def test_polling_start_preserves_updates_while_menu_configures(config):
+    from app.core.app import Application
+
+    sent = asyncio.Event()
+    register = asyncio.Event()
+    queue = [make_message(1, 100, "/start")]
+
+    class SlowMenuAPI(FakeAPI):
+        async def call(self, method, _files=None, _retries=3, **params):
+            if method == "deleteWebhook" and params.get("drop_pending_updates"):
+                queue.clear()
+            if method == "setMyCommands":
+                await register.wait()
+            if method == "getUpdates":
+                if queue:
+                    return [queue.pop()]
+                await sent.wait()
+                application.request_stop()
+                return []
+            result = await super().call(method, _files, _retries, **params)
+            if method == "sendMessage":
+                sent.set()
+            return result
+
+    api = SlowMenuAPI()
+    application = Application(config, api=api)
+    await asyncio.wait_for(application.run_polling(), timeout=3)
+    assert "Baltika Market" in api.last_text(100)
