@@ -53,6 +53,7 @@ class Config:
     bot_token: str
     admin_ids: tuple[int, ...] = ()
     db_path: Path = BASE_DIR / "data" / "shop.db"
+    database_url: str = field(default="", repr=False)
     log_level: str = "INFO"
     log_file: Path = BASE_DIR / "data" / "bot.log"
 
@@ -128,6 +129,7 @@ def load_config() -> Config:
         bot_token=_env("BOT_TOKEN"),
         admin_ids=_env_ids("ADMIN_IDS"),
         db_path=db_path,
+        database_url=_env("DATABASE_URL"),
         log_level=_env("LOG_LEVEL", "INFO").upper(),
         log_file=log_file,
         mode=mode,

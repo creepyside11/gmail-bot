@@ -115,32 +115,38 @@ async def create_purchase_order(ctx, product: dict, qty: int, method: str) -> tu
 
     await _cancel_extra_pending(ctx)
 
-    order = await repo.create_order(
-        ctx.user_id,
-        product_id=int(product["id"]),
-        qty=qty,
-        unit_price_kop=int(product["price_kop"]),
-        subtotal_kop=subtotal,
-        discount_kop=discount,
-        total_kop=total,
-        promo_id=int(promo["id"]) if promo else None,
-        promo_code=str(promo["code"]) if promo else None,
-        method=method,
-        expires_at=expires_at,
-    )
-    if not order:
-        return None, "Не удалось создать заказ"
+    async with repo.db.transaction():
+        order = await repo.create_order(
+            ctx.user_id,
+            product_id=int(product["id"]),
+            qty=qty,
+            unit_price_kop=int(product["price_kop"]),
+            subtotal_kop=subtotal,
+            discount_kop=discount,
+            total_kop=total,
+            promo_id=int(promo["id"]) if promo else None,
+            promo_code=str(promo["code"]) if promo else None,
+            method=method,
+            expires_at=expires_at,
+        )
+        if not order:
+            return None, "Не удалось создать заказ"
 
-    reserved = await repo.reserve_stock(int(product["id"]), qty, int(order["id"]), ttl_minutes * 60)
-    if not reserved:
-        await repo.set_order_status(int(order["id"]), "canceled", "нет товара на складе")
-        return None, "Аккаунты только что закончились. Попробуйте меньшее количество."
+        reserved = await repo.reserve_stock(int(product["id"]), qty, int(order["id"]), ttl_minutes * 60)
+        if not reserved:
+            await repo.set_order_status(int(order["id"]), "canceled", "нет товара на складе")
+            return None, "Аккаунты только что закончились. Попробуйте меньшее количество."
+
+        if method == "balance":
+            if not await repo.debit_balance(ctx.user_id, total):
+                await repo.set_order_status(int(order["id"]), "canceled", "недостаточно средств на балансе")
+                await repo.release_order_stock(int(order["id"]))
+                return None, "Недостаточно средств на балансе"
+            await repo.set_order_payment(
+                int(order["id"]), method="balance", provider="balance", external_id=None, pay_url=None
+            )
 
     if method == "balance":
-        await repo.adjust_balance(ctx.user_id, -total)
-        await repo.set_order_payment(
-            int(order["id"]), method="balance", provider="balance", external_id=None, pay_url=None
-        )
         await finalize_payment(ctx.app, order)
         return await repo.get_order(int(order["id"])), None
 

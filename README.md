@@ -9,7 +9,7 @@ Telegram-бот для продажи цифровых товаров и усл�
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![aiohttp](https://img.shields.io/badge/aiohttp-3.9%2B-green)
-![SQLite](https://img.shields.io/badge/storage-SQLite-lightgrey)
+![PostgreSQL](https://img.shields.io/badge/storage-PostgreSQL-blue)
 
 ---
 
@@ -17,6 +17,8 @@ Telegram-бот для продажи цифровых товаров и усл�
 
 - [Возможности](#возможности)
 - [Быстрый старт](#быстрый-старт)
+- [Mini App на Bothost](#mini-app-на-bothost)
+- [Перенос с SQLite на PostgreSQL](#перенос-с-sqlite-на-postgresql)
 - [Конфигурация](#конфигурация)
 - [Платёжные системы](#платёжные-системы)
 - [Запуск](#запуск)
@@ -70,12 +72,12 @@ Telegram-бот для продажи цифровых товаров и усл�
 ## Быстрый старт
 
 ```bash
-# 1. Зависимости (все — чистый Python, без компиляции)
+# 1. Зависимости
 pip install -r requirements.txt
 
 # 2. Конфигурация
 cp .env.example .env
-nano .env          # BOT_TOKEN, ADMIN_IDS и ключи платёжек
+nano .env          # BOT_TOKEN, ADMIN_IDS, DATABASE_URL и ключи платёжек
 
 # 3. Проверка конфигурации и базы
 python3 run.py --check
@@ -84,9 +86,8 @@ python3 run.py --check
 python3 run.py
 ```
 
-Требуется Python 3.10+ (проверено на 3.14) и `aiohttp`, `aiosqlite`, `python-dotenv`.
-Бот не использует `aiogram`/`pydantic` — поэтому ставится и работает даже в Termux,
-где нет wheels для `pydantic-core`.
+Требуется Python 3.10+. PostgreSQL подключается через `asyncpg`. Для локального
+запуска с пустым `DATABASE_URL` используется SQLite 3.35+ через `aiosqlite`.
 
 **Где взять токены**
 
@@ -103,10 +104,24 @@ python3 run.py
 
 1. Подключите репозиторий `creepyside11/gmail-bot`, ветку `main`. Укажите `run.py` как главный файл Python-приложения.
 2. Включите веб-интерфейс, укажите внутренний порт `3000` и подключите домен `baltikamarket.bothost.tech`. Сервер слушает `0.0.0.0` и использует порт из `PORT`.
-3. В переменных окружения задайте `MINI_APP_URL=https://baltikamarket.bothost.tech/miniapp/`, `BOT_MODE=polling` и существующие `BOT_TOKEN`, `ADMIN_IDS` и платёжные ключи. Для нового развёртывания задайте `DB_PATH=/app/data/shop.db`. При обновлении работающего бота сохраните путь к текущей базе.
+3. В переменных окружения задайте `DATABASE_URL` со строкой подключения к PostgreSQL, `MINI_APP_URL=https://baltikamarket.bothost.tech/miniapp/`, `BOT_MODE=polling` и существующие `BOT_TOKEN`, `ADMIN_IDS` и платёжные ключи. Для переноса действующего магазина сначала выполните шаги ниже.
 4. Перезапустите бота. В личном чате с ботом появится кнопка «Магазин», а в ответе на `/start` — «Открыть Baltika Market».
 
 Витрина доступна по `/` и `/miniapp/`, проверка сервера — по `/health`. Каталог, цены и остатки берутся из базы бота. Заказы и баланс доступны после входа из Telegram. Карточка товара открывает оформление в боте, где действуют текущие способы оплаты, промокоды и правила выдачи. Платёжные колбэки `/pay/crypto` и `/pay/platega` также доступны в режиме polling при включённом Mini App.
+
+## Перенос с SQLite на PostgreSQL
+
+1. Остановите магазин и сделайте резервную копию файла SQLite. Проверьте прежний `DB_PATH`, например `/app/data/shop.db`.
+2. Подготовьте пустую PostgreSQL и задайте `DATABASE_URL` в окружении, где запускаете команду. Используйте её до первого запуска бота или `run.py --check` с этой базой.
+3. Из корня обновлённого репозитория запустите:
+
+   ```bash
+   python3 tools/migrate_sqlite_to_postgres.py --sqlite /app/data/shop.db
+   ```
+
+4. Сверьте число перенесённых строк. Запустите бота с тем же `DATABASE_URL`.
+
+Команда читает SQLite в режиме только для чтения. Она сохраняет склад и брони, историю заказов и платежей, пользовательские балансы, настройки, промокоды и идентификаторы. При наличии данных магазина в PostgreSQL команда останавливается. При ошибке вставленные строки откатываются целиком.
 
 ## Конфигурация
 
@@ -116,7 +131,8 @@ python3 run.py
 |---|---|---|
 | `BOT_TOKEN` | — | Токен бота от @BotFather |
 | `ADMIN_IDS` | — | ID админов через запятую: `111,222` |
-| `DB_PATH` | `data/shop.db` | Файл базы SQLite |
+| `DATABASE_URL` | — | Строка подключения PostgreSQL, например `postgresql://user:password@host:5432/shop`. Таблицы создаются при запуске |
+| `DB_PATH` | `data/shop.db` | Путь к файлу SQLite для локального запуска и переноса данных |
 | `LOG_LEVEL` | `INFO` | `DEBUG` / `INFO` / `WARNING` |
 | `LOG_FILE` | `data/bot.log` | Лог с ротацией (5 МБ × 3) |
 | `BOT_MODE` | `polling` | `polling` или `webhook` |
@@ -335,7 +351,7 @@ gmail-sell-bot/
 │   │   ├── router.py          # роутер с приоритетом состояний
 │   │   └── types.py           # обёртки Update/Message/CallbackQuery
 │   ├── db/
-│   │   ├── database.py        # подключение SQLite и схема
+│   │   ├── database.py        # подключение PostgreSQL или SQLite и общая схема
 │   │   └── repo.py            # все запросы
 │   ├── handlers/
 │   │   ├── user/              # start, shop, checkout, orders, profile
@@ -351,6 +367,7 @@ gmail-sell-bot/
 │   └── webhook.py             # HTTP-сервер: вебхуки и колбэки
 ├── tools/
 │   ├── seed_demo.py           # демо-аккаунты на склад
+│   ├── migrate_sqlite_to_postgres.py  # перенос базы действующего магазина
 │   └── smoke_run.py           # сквозная проверка с фейковым Bot API
 ├── tests/                     # pytest: 90+ проверок
 └── data/                      # база и логи (создаётся автоматически)
@@ -365,6 +382,8 @@ pip install pytest pytest-asyncio   # если ещё не установлен�
 python3 -m pytest                   # весь набор
 python3 -m pytest -q tests/test_flows.py   # только сценарии бота
 ```
+
+Для запуска набора с PostgreSQL задайте `TEST_POSTGRES_URL` со строкой подключения к отдельной тестовой базе. Тесты создают и удаляют собственные временные схемы.
 
 Покрыто: репозиторий (склад, брони, промокоды, истечение заказов, идемпотентность оплаты),
 оба платёжных провайдера на локальном HTTP-сервере (тело запроса, статусы, возвраты,
@@ -428,13 +447,18 @@ cd ~/gmail-sell-bot && python3 run.py >> data/out.log 2>&1
 
 ## Резервные копии
 
-Вся база — один файл (режим WAL):
+Для PostgreSQL используйте резервные копии хостинга или `pg_dump`:
+
+```bash
+pg_dump "$DATABASE_URL" --format=custom --file=shop-backup.dump
+```
+
+Для локальной SQLite используйте команду резервного копирования файла:
 
 ```bash
 sqlite3 data/shop.db ".backup 'backup-$(date +%F).db'"
 ```
 
-или просто скопируйте `data/shop.db` вместе с `data/shop.db-wal` при остановленном боте.
 Перед обновлением кода делайте бэкап — в базе хранятся и проданные аккаунты, и балансы.
 
 ---

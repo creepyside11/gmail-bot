@@ -39,7 +39,7 @@ def print_banner(config) -> None:
     print("  Telegram-магазин Gmail-аккаунтов")
     print("=" * 60)
     print(f"  Режим:        {config.mode}")
-    print(f"  База:         {config.db_path}")
+    print(f"  База:         {'PostgreSQL (DATABASE_URL)' if config.database_url else config.db_path}")
     print(f"  Админы:       {', '.join(map(str, config.admin_ids)) or 'не заданы'}")
     print(f"  Crypto Pay:   {'подключён' if config.has_crypto else 'нет ключей'}")
     print(f"  Platega:      {'подключён' if config.has_platega else 'нет ключей'}")

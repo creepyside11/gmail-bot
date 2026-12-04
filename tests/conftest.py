@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from uuid import uuid4
 
 import pytest
 
@@ -71,11 +74,36 @@ class FakeAPI(TelegramAPI):
 
 
 @pytest.fixture
-def config(tmp_path) -> Config:
+async def postgres_test_url():
+    url = os.environ.get("TEST_POSTGRES_URL")
+    if not url:
+        yield ""
+        return
+
+    import asyncpg
+
+    schema = "baltika_test_" + uuid4().hex
+    admin = await asyncpg.connect(url)
+    try:
+        await admin.execute(f'CREATE SCHEMA "{schema}"')
+        parts = urlsplit(url)
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        query["search_path"] = schema
+        yield urlunsplit(parts._replace(query=urlencode(query)))
+    finally:
+        try:
+            await admin.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        finally:
+            await admin.close()
+
+
+@pytest.fixture
+def config(tmp_path, postgres_test_url) -> Config:
     return Config(
         bot_token="123456:TEST-TOKEN",
         admin_ids=(1,),
         db_path=tmp_path / "shop.db",
+        database_url=postgres_test_url,
         log_file=tmp_path / "bot.log",
         mock_payments=True,
         payment_poll_interval=3600,

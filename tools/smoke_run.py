@@ -87,6 +87,7 @@ async def main() -> int:
             "BOT_TOKEN": "123:SMOKE",
             "ADMIN_IDS": "1",
             "DB_PATH": str(tmp / "shop.db"),
+            "DATABASE_URL": "",
             "MOCK_PAYMENTS": "1",
             "TELEGRAM_API_BASE": f"http://127.0.0.1:{PORT}",
             "PAYMENT_POLL_INTERVAL": "3600",

@@ -28,7 +28,7 @@ class Application:
     def __init__(self, config: Any, api: TelegramAPI | None = None) -> None:
         self.config = config
         self.api = api
-        self.db = Database(config.db_path)
+        self.db = Database(config.db_path, database_url=config.database_url)
         self.repo = Repo(self.db)
         self.settings = Settings(self.repo)
         self.fsm = FSMStorage()

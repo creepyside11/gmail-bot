@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 
 from app.db.database import Database  # noqa: E402
 from app.db.repo import Repo  # noqa: E402
+from config import _env  # noqa: E402
 
 
 def random_login() -> str:
@@ -32,16 +33,16 @@ def random_password() -> str:
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description="Демо-аккаунты для склада")
-    parser.add_argument("--db", default="data/shop.db", help="путь к базе")
+    parser.add_argument("--db", help="явно выбрать локальный файл SQLite")
     parser.add_argument("--count", type=int, default=10, help="сколько аккаунтов на товар")
     parser.add_argument("--product", type=int, default=0, help="ID товара (0 — все)")
     args = parser.parse_args()
 
-    db_path = Path(args.db)
+    db_path = Path(args.db or _env("DB_PATH", "data/shop.db"))
     if not db_path.is_absolute():
         db_path = ROOT / db_path
 
-    db = Database(db_path)
+    db = Database(db_path, database_url="" if args.db else _env("DATABASE_URL"))
     await db.connect()
     repo = Repo(db)
     await repo.seed_defaults()

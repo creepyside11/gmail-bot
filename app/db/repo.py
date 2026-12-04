@@ -2,14 +2,11 @@
 from __future__ import annotations
 
 import json
-import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Sequence
 
 from app.db.database import Database
 from app.utils import now_ts
-
-log = logging.getLogger(__name__)
 
 ORDER_STATUSES = ("pending", "paid", "delivered", "canceled", "expired", "refunded", "failed")
 PAID_STATUSES = ("paid", "delivered")
@@ -76,26 +73,13 @@ class Repo:
     # ==================================================================
     async def ensure_user(self, tg_id: int, username: str | None, first_name: str | None) -> dict:
         now = now_ts()
-        row = await self.db.fetchone("SELECT * FROM users WHERE tg_id = ?", (tg_id,))
-        if row is None:
-            await self.db.execute(
-                "INSERT INTO users (tg_id, username, first_name, created_at, last_seen_at)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (tg_id, username, first_name, now, now),
-            )
-            row = await self.db.fetchone("SELECT * FROM users WHERE tg_id = ?", (tg_id,))
-        else:
-            if row.get("username") != username or row.get("first_name") != first_name:
-                await self.db.execute(
-                    "UPDATE users SET username = ?, first_name = ?, last_seen_at = ? WHERE tg_id = ?",
-                    (username, first_name, now, tg_id),
-                )
-                row["username"] = username
-                row["first_name"] = first_name
-            else:
-                await self.db.execute(
-                    "UPDATE users SET last_seen_at = ? WHERE tg_id = ?", (now, tg_id)
-                )
+        row = await self.db.fetchone(
+            "INSERT INTO users (tg_id, username, first_name, created_at, last_seen_at)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT(tg_id) DO UPDATE SET"
+            " username = excluded.username, first_name = excluded.first_name,"
+            " last_seen_at = excluded.last_seen_at RETURNING *",
+            (tg_id, username, first_name, now, now),
+        )
         return row or {}
 
     async def get_user(self, tg_id: int) -> dict | None:
@@ -113,14 +97,16 @@ class Repo:
         )
 
     async def adjust_balance(self, tg_id: int, delta_kop: int) -> int:
-        async with self.db.transaction():
-            await self.db.execute(
-                "UPDATE users SET balance_kop = balance_kop + ? WHERE tg_id = ?", (delta_kop, tg_id)
-            )
-            balance = await self.db.fetchval(
-                "SELECT balance_kop FROM users WHERE tg_id = ?", (tg_id,), 0
-            )
-        return int(balance or 0)
+        return int(await self.db.fetchval(
+            "UPDATE users SET balance_kop = balance_kop + ? WHERE tg_id = ? RETURNING balance_kop",
+            (delta_kop, tg_id), 0,
+        ))
+
+    async def debit_balance(self, tg_id: int, amount_kop: int) -> bool:
+        return bool(await self.db.execute(
+            "UPDATE users SET balance_kop = balance_kop - ? WHERE tg_id = ? AND balance_kop >= ?",
+            (amount_kop, tg_id, amount_kop),
+        ))
 
     async def add_spent(self, tg_id: int, kop: int) -> None:
         await self.db.execute(
@@ -162,7 +148,7 @@ class Repo:
             return []
         pattern = f"%{query}%"
         return await self.db.fetchall(
-            "SELECT * FROM users WHERE CAST(tg_id AS TEXT) LIKE ? OR username LIKE ?"
+            "SELECT * FROM users WHERE CAST(tg_id AS TEXT) LIKE ? OR LOWER(username) LIKE LOWER(?)"
             " ORDER BY id DESC LIMIT ?",
             (pattern, pattern, limit),
         )
@@ -223,9 +209,9 @@ class Repo:
         warranty: str = "",
         code: str | None = None,
     ) -> int:
-        cursor = await self.db.execute(
+        product_id = await self.db.fetchval(
             "INSERT INTO products (code, title, emoji, description, price_kop, warranty, sort, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (
                 code,
                 title,
@@ -237,7 +223,7 @@ class Repo:
                 now_ts(),
             ),
         )
-        return int(cursor.lastrowid)
+        return int(product_id)
 
     async def update_product(self, product_id: int, **fields: Any) -> None:
         allowed = {"title", "description", "price_kop", "emoji", "warranty", "is_active", "sort", "code"}
@@ -250,7 +236,6 @@ class Repo:
         )
 
     async def delete_product(self, product_id: int) -> None:
-        await self.db.execute("DELETE FROM stock_items WHERE product_id = ?", (product_id,))
         await self.db.execute("DELETE FROM products WHERE id = ?", (product_id,))
 
     # ==================================================================
@@ -264,22 +249,14 @@ class Repo:
             item = item.strip()
             if not item:
                 continue
-            exists = await self.db.fetchone(
-                "SELECT id FROM stock_items WHERE product_id = ? AND credentials = ?",
-                (product_id, item),
+            inserted = await self.db.execute(
+                "INSERT INTO stock_items (product_id, credentials, status, created_at)"
+                " VALUES (?, ?, 'available', ?) ON CONFLICT(product_id, credentials) DO NOTHING",
+                (product_id, item, now),
             )
-            if exists:
-                duplicates.append(item)
-                continue
-            try:
-                await self.db.execute(
-                    "INSERT INTO stock_items (product_id, credentials, status, created_at)"
-                    " VALUES (?, ?, 'available', ?)",
-                    (product_id, item, now),
-                )
+            if inserted:
                 added += 1
-            except Exception as error:  # гонка/уникальный индекс
-                log.debug("Не удалось добавить позицию склада: %s", error)
+            else:
                 duplicates.append(item)
         return added, duplicates
 
@@ -303,11 +280,14 @@ class Repo:
         self, product_id: int, qty: int, order_id: int, ttl_seconds: int
     ) -> list[int]:
         """Атомарно бронирует qty позиций. Пустой список — не хватило товара."""
+        if qty <= 0:
+            return []
         now = now_ts()
+        lock_rows = " FOR UPDATE" if self.db.is_postgres else ""
         async with self.db.transaction():
             rows = await self.db.fetchall(
                 "SELECT id FROM stock_items WHERE product_id = ? AND status = 'available'"
-                " ORDER BY id LIMIT ?",
+                " ORDER BY id LIMIT ?" + lock_rows,
                 (product_id, qty),
             )
             if len(rows) < qty:
@@ -322,20 +302,20 @@ class Repo:
         return ids
 
     async def release_order_stock(self, order_id: int) -> int:
-        cursor = await self.db.execute(
+        affected = await self.db.execute(
             "UPDATE stock_items SET status = 'available', order_id = NULL, reserved_until = NULL"
             " WHERE order_id = ? AND status = 'reserved'",
             (order_id,),
         )
-        return int(cursor.rowcount or 0)
+        return affected
 
     async def mark_order_stock_sold(self, order_id: int) -> int:
-        cursor = await self.db.execute(
+        affected = await self.db.execute(
             "UPDATE stock_items SET status = 'sold', sold_at = ?, reserved_until = NULL"
             " WHERE order_id = ? AND status IN ('reserved', 'available')",
             (now_ts(), order_id),
         )
-        return int(cursor.rowcount or 0)
+        return affected
 
     async def order_stock_items(self, order_id: int) -> list[dict]:
         return await self.db.fetchall(
@@ -383,24 +363,24 @@ class Repo:
         return int(await self.db.fetchval(f"SELECT COUNT(*) FROM stock_items{where}", tuple(params), 0))
 
     async def delete_stock_item(self, item_id: int) -> bool:
-        cursor = await self.db.execute(
+        affected = await self.db.execute(
             "DELETE FROM stock_items WHERE id = ? AND status != 'sold'", (item_id,)
         )
-        return bool(cursor.rowcount)
+        return bool(affected)
 
     async def clear_available_stock(self, product_id: int) -> int:
-        cursor = await self.db.execute(
+        affected = await self.db.execute(
             "DELETE FROM stock_items WHERE product_id = ? AND status = 'available'", (product_id,)
         )
-        return int(cursor.rowcount or 0)
+        return affected
 
     async def expire_reservations(self) -> int:
-        cursor = await self.db.execute(
+        affected = await self.db.execute(
             "UPDATE stock_items SET status = 'available', order_id = NULL, reserved_until = NULL"
             " WHERE status = 'reserved' AND reserved_until IS NOT NULL AND reserved_until < ?",
             (now_ts(),),
         )
-        return int(cursor.rowcount or 0)
+        return affected
 
     async def export_stock(self, product_id: int | None = None, status: str | None = None) -> list[dict]:
         return await self.list_stock(product_id, status, limit=100000, offset=0)
@@ -412,7 +392,7 @@ class Repo:
             "   (SELECT COUNT(*) FROM stock_items s"
             "     WHERE s.product_id = p.id AND s.status = 'available') AS stock_available"
             "  FROM products p WHERE p.is_active = 1"
-            ") WHERE stock_available <= ? ORDER BY stock_available",
+            ") AS available WHERE stock_available <= ? ORDER BY stock_available",
             (threshold,),
         )
 
@@ -436,11 +416,11 @@ class Repo:
         expires_at: int | None = None,
     ) -> dict:
         now = now_ts()
-        cursor = await self.db.execute(
+        order_id = await self.db.fetchval(
             "INSERT INTO orders (user_id, product_id, kind, qty, unit_price_kop, subtotal_kop,"
             " discount_kop, total_kop, promo_id, promo_code, method, status, created_at,"
             " expires_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?) RETURNING id",
             (
                 user_id,
                 product_id,
@@ -458,7 +438,7 @@ class Repo:
                 now,
             ),
         )
-        order = await self.get_order(int(cursor.lastrowid))
+        order = await self.get_order(int(order_id))
         return order or {}
 
     async def get_order(self, order_id: int) -> dict | None:
@@ -533,12 +513,12 @@ class Repo:
         )
 
     async def mark_paid(self, order_id: int) -> bool:
-        cursor = await self.db.execute(
+        affected = await self.db.execute(
             "UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ?"
             " WHERE id = ? AND status IN ('pending', 'canceled', 'expired')",
             (now_ts(), now_ts(), order_id),
         )
-        return bool(cursor.rowcount)
+        return bool(affected)
 
     async def mark_delivered(self, order_id: int, credentials: str) -> None:
         await self.db.execute(
@@ -576,13 +556,14 @@ class Repo:
         )
         expired: list[dict] = []
         for row in rows:
-            cursor = await self.db.execute(
-                "UPDATE orders SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'pending'",
-                (now, row["id"]),
-            )
-            if cursor.rowcount:
-                await self.release_order_stock(int(row["id"]))
-                expired.append(row)
+            async with self.db.transaction():
+                affected = await self.db.execute(
+                    "UPDATE orders SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'pending'",
+                    (now, row["id"]),
+                )
+                if affected:
+                    await self.release_order_stock(int(row["id"]))
+                    expired.append(row)
         return expired
 
     async def orders_stats(self) -> dict:
@@ -619,8 +600,12 @@ class Repo:
             .replace(hour=0, minute=0, second=0, microsecond=0)
             .timestamp()
         )
+        day = (
+            "TO_CHAR(TO_TIMESTAMP(paid_at), 'DD.MM')" if self.db.is_postgres
+            else "strftime('%d.%m', paid_at, 'unixepoch', 'localtime')"
+        )
         rows = await self.db.fetchall(
-            "SELECT strftime('%d.%m', paid_at, 'unixepoch', 'localtime') AS day,"
+            f"SELECT {day} AS day,"
             " COUNT(*) AS orders, COALESCE(SUM(total_kop), 0) AS revenue"
             " FROM orders WHERE status IN ('paid','delivered') AND paid_at >= ?"
             " GROUP BY day ORDER BY MIN(paid_at)",
@@ -685,12 +670,12 @@ class Repo:
         per_user_limit: int = 1,
         expires_at: int | None = None,
     ) -> int:
-        cursor = await self.db.execute(
+        promo_id = await self.db.fetchval(
             "INSERT INTO promos (code, kind, value, min_total_kop, max_uses, per_user_limit,"
-            " expires_at, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)",
+            " expires_at, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?) RETURNING id",
             (code.upper(), kind, value, min_total_kop, max_uses, per_user_limit, expires_at, now_ts()),
         )
-        return int(cursor.lastrowid)
+        return int(promo_id)
 
     async def list_promos(self, active_only: bool = False) -> list[dict]:
         sql = "SELECT * FROM promos"
@@ -782,11 +767,11 @@ class Repo:
         )
 
     async def create_broadcast(self, text: str, photo: str | None = None) -> int:
-        cursor = await self.db.execute(
-            "INSERT INTO broadcasts (text, photo, status, created_at) VALUES (?, ?, 'running', ?)",
+        broadcast_id = await self.db.fetchval(
+            "INSERT INTO broadcasts (text, photo, status, created_at) VALUES (?, ?, 'running', ?) RETURNING id",
             (text, photo, now_ts()),
         )
-        return int(cursor.lastrowid)
+        return int(broadcast_id)
 
     async def update_broadcast(self, broadcast_id: int, *, sent: int, failed: int, status: str) -> None:
         await self.db.execute(
@@ -823,26 +808,26 @@ class Repo:
     #  Стартовые данные
     # ==================================================================
     async def seed_defaults(self) -> None:
-        for key, value in DEFAULT_SETTINGS.items():
-            existing = await self.db.fetchone("SELECT key FROM settings WHERE key = ?", (key,))
-            if existing is None:
-                await self.db.execute(
-                    "INSERT INTO settings (key, value) VALUES (?, ?)", (key, value)
-                )
-        products_count = int(await self.db.fetchval("SELECT COUNT(*) FROM products", (), 0))
-        if products_count == 0:
-            for item in DEFAULT_PRODUCTS:
-                await self.db.execute(
-                    "INSERT INTO products (code, title, emoji, description, price_kop, warranty,"
-                    " is_active, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)",
-                    (
-                        item["code"],
-                        item["title"],
-                        item["emoji"],
-                        item["description"],
-                        item["price_kop"],
-                        item["warranty"],
-                        item["sort"],
-                        now_ts(),
-                    ),
-                )
+        async with self.db.transaction():
+            await self.db.executemany(
+                "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
+                list(DEFAULT_SETTINGS.items()),
+            )
+            products_count = int(await self.db.fetchval("SELECT COUNT(*) FROM products", (), 0))
+            if products_count == 0:
+                for item in DEFAULT_PRODUCTS:
+                    await self.db.execute(
+                        "INSERT INTO products (code, title, emoji, description, price_kop, warranty,"
+                        " is_active, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)"
+                        " ON CONFLICT(code) DO NOTHING",
+                        (
+                            item["code"],
+                            item["title"],
+                            item["emoji"],
+                            item["description"],
+                            item["price_kop"],
+                            item["warranty"],
+                            item["sort"],
+                            now_ts(),
+                        ),
+                    )
