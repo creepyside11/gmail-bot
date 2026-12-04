@@ -23,7 +23,7 @@ async def profile_text(ctx) -> str:
     stats = await ctx.repo.user_stats(ctx.user_id)
     referrals = await ctx.repo.count_referrals(ctx.user_id)
     ref_earned = fmt_money(int(user.get("ref_earned_kop") or 0))
-    promo_code = await ctx.fsm.get_value("promo_code")
+    promo_selected = ctx.chat_id == ctx.user_id and bool(await ctx.repo.selected_promo(ctx.user_id))
     link = f"https://t.me/{ctx.bot_username}?start=ref{ctx.user_id}" if ctx.bot_username else "—"
 
     lines = [
@@ -32,7 +32,7 @@ async def profile_text(ctx) -> str:
         f"🆔 ID: <code>{ctx.user_id}</code>",
         f"💰 Баланс: <b>{balance}</b>",
         f"🧾 Заказов: {int(stats.get('orders') or 0)} на {fmt_money(int(stats.get('spent') or 0))}",
-        f"🎟 Промокод: {('`' + h(promo_code) + '`') if promo_code else '—'}",
+        f"🎟 Промокод: {'применён' if promo_selected else '—'}",
         f"👥 Рефералов: {referrals} · заработано {ref_earned}",
         "",
         "🔗 <b>Ваша реферальная ссылка:</b>",
@@ -203,18 +203,21 @@ async def cb_topup_go(ctx) -> None:
 # ---------------------------------------------------------------- промокоды
 @router.callback(Callback("m:promo"))
 async def cb_promo(ctx) -> None:
+    if ctx.chat_id != ctx.user_id:
+        await ctx.answer("Введите промокод в личном чате с ботом.", alert=True)
+        return
     if not ctx.settings.get_bool("promo_enabled", True):
         await ctx.answer("Промокоды отключены", alert=True)
         return
     await ctx.answer()
-    current = await ctx.fsm.get_value("promo_code")
+    current = await ctx.repo.selected_promo(ctx.user_id)
     keyboard = Keyboard()
     if current:
         keyboard.row(btn("🗑 Убрать промокод", "promo:clear"))
     keyboard.row(btn("⬅️ В меню", "m:main"))
     text = "🎟 <b>Промокод</b>\n\n"
     if current:
-        text += f"Сейчас применён: <code>{h(current)}</code>\n\n"
+        text += "Промокод уже применён.\n\n"
     text += "Отправьте промокод одним сообщением — скидка применится к следующему заказу."
     await ctx.fsm.set("user:promo")
     await ctx.show(text, keyboard)
@@ -222,6 +225,9 @@ async def cb_promo(ctx) -> None:
 
 @router.callback(Callback("promo:enter"))
 async def cb_promo_enter(ctx) -> None:
+    if ctx.chat_id != ctx.user_id:
+        await ctx.answer("Введите промокод в личном чате с ботом.", alert=True)
+        return
     if not ctx.settings.get_bool("promo_enabled", True):
         await ctx.answer("Промокоды отключены", alert=True)
         return
@@ -235,24 +241,26 @@ async def cb_promo_enter(ctx) -> None:
 
 @router.message(AnyContent(), state="user:promo")
 async def promo_input(ctx) -> None:
+    if ctx.chat_id != ctx.user_id:
+        return
     code = (ctx.text or "").strip()
     await ctx.fsm.clear()
     if not code:
         await ctx.reply("Пустой промокод. Попробуйте снова.", Keyboard().row(btn("⬅️ В меню", "m:main")))
         return
-    promo, error = await ctx.repo.validate_promo(code, ctx.user_id, 10**9)
+    promo, error = await ctx.repo.validate_promo(code, ctx.user_id)
     if error or not promo:
         await ctx.reply(
             f"❌ {h(error or 'Промокод не подошёл')}",
             Keyboard().row(btn("🎟 Попробовать снова", "promo:enter"), btn("⬅️ В меню", "m:main")),
         )
         return
-    await ctx.fsm.update(promo_code=promo["code"])
+    await ctx.repo.select_promo(ctx.user_id, promo["id"])
     discount_text = (
         f"−{promo['value']}%" if promo["kind"] == "percent" else f"−{fmt_money(int(promo['value']))}"
     )
     await ctx.reply(
-        f"✅ Промокод <code>{h(promo['code'])}</code> применён: {discount_text}\n"
+        f"✅ Промокод применён: {discount_text}\n"
         "Скидка применится при оформлении заказа.",
         Keyboard().row(btn("🛒 В каталог", "m:shop"), btn("⬅️ В меню", "m:main")),
     )
@@ -260,6 +268,9 @@ async def promo_input(ctx) -> None:
 
 @router.callback(Callback("promo:clear"))
 async def cb_promo_clear(ctx) -> None:
-    await ctx.fsm.pop("promo_code")
+    if ctx.chat_id != ctx.user_id:
+        await ctx.answer("Откройте личный чат с ботом.", alert=True)
+        return
+    await ctx.repo.select_promo(ctx.user_id, None)
     await ctx.answer("Промокод убран")
     await ctx.show(await profile_text(ctx), profile_keyboard(ctx))

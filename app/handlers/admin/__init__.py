@@ -19,4 +19,5 @@ MODULES = (panel, products, stock, orders, users, promos, broadcast, settings, p
 
 def register_admin_handlers(app) -> None:
     for module in MODULES:
-        app.router.include(module.router, ADMIN_ONLY)
+        filters = (ADMIN_ONLY, lambda ctx: ctx.chat_id == ctx.user_id) if module is promos else (ADMIN_ONLY,)
+        app.router.include(module.router, *filters)

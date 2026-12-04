@@ -696,7 +696,7 @@ class Repo:
     async def toggle_promo(self, promo_id: int, active: bool) -> None:
         await self.db.execute("UPDATE promos SET is_active = ? WHERE id = ?", (int(active), promo_id))
 
-    async def validate_promo(self, code: str, user_id: int, subtotal_kop: int) -> tuple[dict | None, str | None]:
+    async def validate_promo(self, code: str, user_id: int, subtotal_kop: int | None = None) -> tuple[dict | None, str | None]:
         promo = await self.get_promo(code)
         if not promo:
             return None, "Промокод не найден"
@@ -706,7 +706,7 @@ class Repo:
             return None, "Срок действия промокода истёк"
         if promo["max_uses"] and int(promo["uses"]) >= int(promo["max_uses"]):
             return None, "Лимит использований промокода исчерпан"
-        if subtotal_kop < int(promo["min_total_kop"] or 0):
+        if subtotal_kop is not None and subtotal_kop < int(promo["min_total_kop"] or 0):
             return None, "Сумма заказа слишком мала для этого промокода"
         used = int(
             await self.db.fetchval(
@@ -732,6 +732,25 @@ class Repo:
                 (promo_id, user_id, order_id, now_ts()),
             )
             await self.db.execute("UPDATE promos SET uses = uses + 1 WHERE id = ?", (promo_id,))
+            await self.db.execute(
+                "DELETE FROM selected_promos WHERE user_id = ? AND promo_id = ?", (user_id, promo_id)
+            )
+
+    async def selected_promo(self, user_id: int) -> str | None:
+        return await self.db.fetchval(
+            "SELECT p.code FROM selected_promos s JOIN promos p ON p.id = s.promo_id"
+            " WHERE s.user_id = ? AND p.is_active = 1 AND (p.expires_at IS NULL OR p.expires_at >= ?)",
+            (user_id, now_ts()),
+        )
+
+    async def select_promo(self, user_id: int, promo_id: int | None) -> None:
+        if promo_id is None:
+            await self.db.execute("DELETE FROM selected_promos WHERE user_id = ?", (user_id,))
+        else:
+            await self.db.execute(
+                "INSERT INTO selected_promos (user_id, promo_id) VALUES (?, ?)"
+                " ON CONFLICT(user_id) DO UPDATE SET promo_id = excluded.promo_id", (user_id, promo_id)
+            )
 
     # ==================================================================
     #  Настройки / логи / рассылки / платежи

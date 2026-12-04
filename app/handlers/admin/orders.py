@@ -120,7 +120,7 @@ async def order_card(ctx, order_id: int) -> tuple[str, Keyboard] | None:
             f"💵 {fmt_money(int(order['total_kop']))} · {method_label(order.get('method'))}",
         ]
         if int(order.get("discount_kop") or 0):
-            lines.append(f"🎟 Скидка: −{fmt_money(int(order['discount_kop']))} (промокод {h(order.get('promo_code') or '')})")
+            lines.append(f"🎟 Скидка: −{fmt_money(int(order['discount_kop']))}")
     lines.append(f"📌 Статус: {status_name(status)}")
     if order.get("paid_at"):
         lines.append(f"✅ Оплачен: {fmt_dt(order['paid_at'])}")

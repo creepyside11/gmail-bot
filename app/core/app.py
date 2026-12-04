@@ -16,6 +16,7 @@ from app.db.database import Database
 from app.db.repo import Repo
 from app.services.notify import notify_admins
 from app.services.payments.manager import PaymentManager
+from app.services.restock import restock_loop
 from app.services.settings import Settings
 from app.utils import now_ts
 
@@ -294,6 +295,7 @@ class Application:
         if self.payments:
             self.payments.start()
         self._background.append(asyncio.create_task(self._configure_telegram_menu(), name="telegram-menu"))
+        self._background.append(asyncio.create_task(restock_loop(self), name="restock"))
         self._background.append(asyncio.create_task(self._fsm_gc_loop(), name="fsm-gc"))
 
     async def run_polling(self) -> None:

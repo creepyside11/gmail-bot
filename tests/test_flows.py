@@ -99,7 +99,8 @@ async def test_promo_discount(app, feed):
 
     await feed(make_callback(4, 100, "p:open:1"))
     await feed(make_callback(5, 100, "buy:1"))
-    assert "TEST10" in app.api.last_text(100)
+    assert "TEST10" not in app.api.last_text(100)
+    assert "Скидка по промокоду" in app.api.last_text(100)
 
     await feed(make_callback(6, 100, "pay:1:crypto"))
     order = (await app.repo.list_orders())[0]
@@ -112,7 +113,7 @@ async def test_out_of_stock(app, feed):
     await feed(make_callback(2, 100, "p:open:1"))
     assert "закончился" in app.api.last_text(100)
     buttons = keyboard_buttons(app.api.last_keyboard(100))
-    assert any("Нет в наличии" in button["text"] for button in buttons)
+    assert any(button.get("callback_data") == "watch:1:1" for button in buttons)
 
 
 async def test_admin_panel_denied_for_user(app, feed):

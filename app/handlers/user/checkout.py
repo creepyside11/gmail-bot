@@ -18,8 +18,10 @@ MAX_PENDING_ORDERS = 3
 
 
 async def _promo_for(ctx, subtotal: int) -> tuple[dict | None, int]:
-    """Проверяет сохранённый в FSM промокод и считает скидку."""
-    code = await ctx.fsm.get_value("promo_code")
+    """Проверяет личный промокод с учётом суммы текущего заказа."""
+    if ctx.chat_id != ctx.user_id or not ctx.settings.get_bool("promo_enabled", True):
+        return None, 0
+    code = await ctx.repo.selected_promo(ctx.user_id)
     if not code:
         return None, 0
     promo, error = await ctx.repo.validate_promo(str(code), ctx.user_id, subtotal)
@@ -49,7 +51,7 @@ async def payment_methods_screen(ctx, product: dict, qty: int) -> tuple[str, Key
     ]
     if promo and discount:
         lines.append(
-            f"🎟 Промокод <code>{h(promo['code'])}</code>: −{fmt_money(discount)}"
+            f"🎟 Скидка по промокоду: −{fmt_money(discount)}"
         )
     lines += [
         f"💰 <b>К оплате: {fmt_money(total)}</b>",
@@ -81,8 +83,8 @@ def payment_screen(ctx, order: dict, pay_url: str | None, mock: bool) -> tuple[s
         f"💰 К оплате: <b>{fmt_money(total)}</b>",
         f"💳 Способ: {method_label(order.get('method'))}",
     ]
-    if order.get("promo_code"):
-        lines.append(f"🎟 Промокод: <code>{h(order['promo_code'])}</code>")
+    if order.get("discount_kop"):
+        lines.append(f"🎟 Скидка по промокоду: −{fmt_money(int(order['discount_kop']))}")
     lines += ["", f"⏳ Счёт действует ещё ~{ttl} мин.", ""]
     if mock:
         lines.append("🧪 <b>Демо-режим:</b> реальная оплата не требуется — нажмите кнопку подтверждения.")

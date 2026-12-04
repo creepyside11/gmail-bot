@@ -150,6 +150,19 @@ CREATE TABLE IF NOT EXISTS payments (
     updated_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_payments_order ON payments (order_id);
+
+CREATE TABLE IF NOT EXISTS selected_promos (
+    user_id INTEGER PRIMARY KEY REFERENCES users (tg_id) ON DELETE CASCADE,
+    promo_id INTEGER NOT NULL REFERENCES promos (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS restock_subscriptions (
+    product_id INTEGER REFERENCES products (id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users (tg_id) ON DELETE CASCADE,
+    next_attempt INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (product_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_restock_due ON restock_subscriptions (next_attempt);
 """
 
 

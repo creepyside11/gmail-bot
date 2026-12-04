@@ -25,7 +25,7 @@ async def promos_screen(ctx) -> tuple[str, Keyboard]:
     keyboard = Keyboard()
     lines = ["🎟 <b>Промокоды</b>", ""]
     if not promos:
-        lines.append("Промокодов нет. Создайте первый — он сразу появится у пользователей.")
+        lines.append("Промокодов пока нет. Создайте код и поделитесь им с покупателями, например в канале.")
     for promo in promos:
         uses = f"{promo['uses']}/{promo['max_uses']}" if int(promo["max_uses"]) else f"{promo['uses']}/∞"
         state = "🟢 активен" if promo["is_active"] else "⚪️ выключен"
@@ -101,14 +101,14 @@ async def cb_promo_action(ctx) -> None:
         return
     if action == "toggle":
         await ctx.repo.toggle_promo(promo_id, not promo["is_active"])
-        await admin_log(ctx, "toggle_promo", promo["code"])
+        await admin_log(ctx, "toggle_promo", f"#{promo_id}")
         await ctx.answer("Готово")
         text, keyboard = await promos_screen(ctx)
         await ctx.show(text, keyboard)
         return
     if action == "del":
         await ctx.repo.delete_promo(promo_id)
-        await admin_log(ctx, "delete_promo", promo["code"])
+        await admin_log(ctx, "delete_promo", f"#{promo_id}")
         await ctx.answer("Удалён")
         text, keyboard = await promos_screen(ctx)
         await ctx.show(text, keyboard)
@@ -172,7 +172,7 @@ async def promo_add_step(ctx) -> None:
         value = int(data.get("value") or 0)
         promo_id = await ctx.repo.create_promo(code, kind, value, max_uses=max_uses)
         await ctx.fsm.clear()
-        await admin_log(ctx, "create_promo", f"{code} {kind} {value}")
+        await admin_log(ctx, "create_promo", f"#{promo_id} {kind} {value}")
         text_screen, keyboard = await promos_screen(ctx)
         await ctx.reply(
             f"✅ Промокод <code>{h(code)}</code> создан.\n\n" + text_screen, keyboard

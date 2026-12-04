@@ -10,6 +10,7 @@ from urllib.parse import parse_qsl
 from aiohttp import web
 
 from app.handlers.user.orders import STATUS_LABELS
+from app.services.restock import RestockError, set_subscription
 from app.utils import now_ts
 
 WEB_ROOT = Path(__file__).with_name("web")
@@ -51,6 +52,8 @@ class MiniApp:
         router.add_get("/miniapp/", self.index)
         router.add_get("/miniapp/api/catalog", self.catalog)
         router.add_get("/miniapp/api/account", self.account)
+        router.add_post("/miniapp/api/promo", self.promo)
+        router.add_post("/miniapp/api/restock", self.restock)
         router.add_static("/miniapp/assets/", WEB_ROOT / "assets")
 
     async def index(self, request: web.Request) -> web.StreamResponse:
@@ -65,6 +68,7 @@ class MiniApp:
             "bot_username": self.app.bot_username,
             "support_username": settings.get("support_username", "").strip().lstrip("@"),
             "maintenance": maintenance,
+            "promo_enabled": settings.get_bool("promo_enabled", True),
             "products": [
                 {
                     "id": entry["id"],
@@ -79,30 +83,85 @@ class MiniApp:
             ],
         }, headers=NO_STORE)
 
-    async def account(self, request: web.Request) -> web.Response:
+    async def _customer(self, request: web.Request) -> dict:
         signed_user = telegram_user(request.headers.get("X-Telegram-Init-Data", ""), self.app.config.bot_token)
         if signed_user is None:
-            return web.json_response(
-                {"error": "Откройте магазин из меню бота или перезапустите Mini App."},
-                status=401,
-                headers=NO_STORE,
+            raise web.HTTPUnauthorized(
+                text=json.dumps({"error": "Откройте магазин из меню бота или перезапустите Mini App."}),
+                content_type="application/json", headers=NO_STORE,
             )
+        user = await self.app.repo.get_user(signed_user["id"]) or {}
+        if user.get("is_banned"):
+            raise web.HTTPForbidden(
+                text=json.dumps({"error": "Доступ к аккаунту магазина ограничен."}),
+                content_type="application/json", headers=NO_STORE,
+            )
+        return signed_user
+
+    @staticmethod
+    async def _body(request: web.Request) -> dict:
+        try:
+            value = await request.json()
+            if isinstance(value, dict):
+                return value
+        except ValueError:
+            pass
+        raise web.HTTPBadRequest(
+            text=json.dumps({"error": "Проверьте данные запроса."}),
+            content_type="application/json", headers=NO_STORE,
+        )
+
+    async def promo(self, request: web.Request) -> web.Response:
+        user = await self._customer(request)
+        body = await self._body(request)
+        code = body.get("code")
+        repo = self.app.repo
+        if code == "":
+            await repo.select_promo(user["id"], None)
+            return web.json_response({"applied": False}, headers=NO_STORE)
+        if not isinstance(code, str) or not 3 <= len(code.strip()) <= 24:
+            return web.json_response({"error": "Введите промокод из 3–24 символов."}, status=400, headers=NO_STORE)
+        if not self.app.settings.get_bool("promo_enabled", True):
+            return web.json_response({"error": "Ввод промокодов отключён."}, status=409, headers=NO_STORE)
+        promo, error = await repo.validate_promo(code, user["id"])
+        if error or not promo:
+            return web.json_response({"error": "Промокод недоступен."}, status=409, headers=NO_STORE)
+        await repo.ensure_user(user["id"], user.get("username"), user.get("first_name"))
+        await repo.select_promo(user["id"], promo["id"])
+        return web.json_response({"applied": True}, headers=NO_STORE)
+
+    async def restock(self, request: web.Request) -> web.Response:
+        user = await self._customer(request)
+        body = await self._body(request)
+        product_id, enabled = body.get("product_id"), body.get("enabled")
+        if type(product_id) is not int or not 0 < product_id < 2**63 or type(enabled) is not bool:
+            return web.json_response({"error": "Проверьте параметры подписки."}, status=400, headers=NO_STORE)
+        if enabled:
+            await self.app.repo.ensure_user(user["id"], user.get("username"), user.get("first_name"))
+        try:
+            await set_subscription(self.app, user["id"], product_id, enabled)
+        except RestockError as error:
+            return web.json_response({"error": str(error)}, status=409, headers=NO_STORE)
+        return web.json_response({"subscribed": enabled}, headers=NO_STORE)
+
+    async def account(self, request: web.Request) -> web.Response:
+        signed_user = await self._customer(request)
 
         tg_id = signed_user["id"]
         repo = self.app.repo
         user = await repo.get_user(tg_id) or {}
-        if user.get("is_banned"):
-            return web.json_response(
-                {"error": "Доступ к аккаунту магазина ограничен."}, status=403, headers=NO_STORE
-            )
-
         orders = await repo.list_user_orders(tg_id, limit=20)
+        subscriptions = await repo.db.fetchall(
+            "SELECT product_id FROM restock_subscriptions WHERE user_id = ?", (tg_id,)
+        )
         return web.json_response({
             "name": signed_user.get("first_name") or "Покупатель",
             "username": signed_user.get("username") or "",
             "photo_url": signed_user.get("photo_url") or "",
             "balance_kop": user.get("balance_kop", 0),
             "total_orders": await repo.count_user_orders(tg_id),
+            "promo_applied": bool(await repo.selected_promo(tg_id)),
+            "restock_subscriptions": [row["product_id"] for row in subscriptions],
             "orders": [
                 {
                     "id": order["id"],

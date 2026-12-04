@@ -20,6 +20,7 @@ TABLES = (
     "users", "products", "orders", "stock_items", "promos", "promo_uses",
     "settings", "admin_logs", "broadcasts", "payments",
 )
+OPTIONAL_TABLES = ("selected_promos", "restock_subscriptions")
 
 
 class MigrationError(Exception):
@@ -42,14 +43,16 @@ async def migrate(source: Path, database_url: str) -> dict[str, int]:
             if version != SCHEMA_VERSION:
                 raise MigrationError(f"Неподдерживаемая версия схемы SQLite: {version}.")
             sequences = dict(old.execute("SELECT name, seq FROM sqlite_sequence"))
+            existing = {row[0] for row in old.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            tables = (*TABLES, *(name for name in OPTIONAL_TABLES if name in existing))
             counts = {}
             async with db.transaction():
-                await db.execute("LOCK TABLE " + ", ".join(TABLES) + " IN ACCESS EXCLUSIVE MODE")
-                for table in TABLES:
+                await db.execute("LOCK TABLE " + ", ".join((*TABLES, *OPTIONAL_TABLES)) + " IN ACCESS EXCLUSIVE MODE")
+                for table in (*TABLES, *OPTIONAL_TABLES):
                     if await db.fetchval(f"SELECT EXISTS (SELECT 1 FROM {table})"):
                         raise MigrationError("Целевая база уже содержит данные магазина. Используйте пустую базу.")
 
-                for table in TABLES:
+                for table in tables:
                     cursor = old.execute(f"SELECT * FROM {table}")
                     columns = [column[0] for column in cursor.description]
                     quoted = ", ".join('"' + name.replace('"', '""') + '"' for name in columns)

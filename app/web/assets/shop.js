@@ -52,6 +52,7 @@ let products = [];
 let catalogReady = false;
 let catalogFailed = false;
 let maintenance = false;
+let promosEnabled = false;
 let catalogRequest;
 let account;
 let accountRequest;
@@ -72,11 +73,22 @@ function notice(message) {
   toastTimer = window.setTimeout(() => { box.hidden = true; }, 3400);
 }
 
-async function request(path, headers) {
-  const response = await fetch("/miniapp/api/" + path, { headers, cache: "no-store" });
+async function request(path, headers, body) {
+  const options = { headers, cache: "no-store" };
+  if (body !== undefined) {
+    options.method = "POST";
+    options.headers = { ...headers, "Content-Type": "application/json" };
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch("/miniapp/api/" + path, options);
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || "Сервис сейчас недоступен.");
   return result;
+}
+
+async function customerAction(path, body) {
+  if (preview || !telegram?.initData) throw new Error("Откройте магазин из меню бота в Telegram.");
+  return request(path, { "X-Telegram-Init-Data": telegram.initData }, body);
 }
 
 function loadCatalog() {
@@ -85,6 +97,7 @@ function loadCatalog() {
     .then((result) => {
       products = result.products;
       maintenance = result.maintenance;
+      promosEnabled = Boolean(result.promo_enabled);
       bot = telegramName(result.bot_username);
       support = telegramName(result.support_username);
       $("#support-handle").hidden = !support;
@@ -177,20 +190,95 @@ function openProduct(id) {
   if (product.warranty) facts.append(element("span", "", "Гарантия · " + product.warranty));
   body.append(facts);
   const cta = element("div", "dialog-buy");
-  const checkout = action("Оформить в Telegram", "primary", { "data-telegram": "product_" + product.id });
-  checkout.disabled = product.stock <= 0;
-  cta.append(element("strong", "", currency(product.price_kop)), checkout);
   const message = element("p", "dialog-message");
   message.setAttribute("role", "status");
   message.hidden = true;
+  const showMessage = (text) => {
+    message.textContent = text;
+    message.hidden = false;
+  };
+  if (product.stock > 0) {
+    const checkout = action("Оформить в Telegram", "primary", { "data-telegram": "product_" + product.id });
+    cta.append(element("strong", "", currency(product.price_kop)), checkout);
+    if (promosEnabled) body.append(promoForm(showMessage));
+  } else {
+    cta.append(restockButton(product.id, showMessage));
+  }
   body.append(cta, action("Написать в поддержку", "dialog-support", { "data-telegram": "support" }), message);
   $("#dialog-content").replaceChildren(image, body);
   dialog.showModal();
   telegramBack?.show();
 }
 
+function promoForm(showMessage) {
+  const form = element("form", "promo-form");
+  const input = element("input");
+  input.type = "text";
+  input.placeholder = "Промокод";
+  input.setAttribute("aria-label", "Промокод");
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.minLength = 3;
+  input.maxLength = 24;
+  input.required = true;
+  const submit = action("Применить", "secondary");
+  submit.type = "submit";
+  const remove = action("Убрать промокод", "dialog-support");
+  remove.hidden = !account?.promo_applied;
+  form.append(input, submit, remove);
+  Promise.resolve(loadAccount()).then(() => { remove.hidden = !account?.promo_applied; });
+
+  async function save(code) {
+    submit.disabled = remove.disabled = true;
+    try {
+      const { applied } = await customerAction("promo", { code });
+      if (account) account.promo_applied = applied;
+      input.value = "";
+      remove.hidden = !applied;
+      showMessage(applied ? "Промокод применён. Бот рассчитает скидку при оформлении." : "Промокод убран.");
+    } catch (error) {
+      showMessage(error.message);
+    } finally {
+      submit.disabled = remove.disabled = false;
+    }
+  }
+  form.addEventListener("submit", (event) => { event.preventDefault(); save(input.value.trim()); });
+  remove.addEventListener("click", () => save(""));
+  return form;
+}
+
+function restockButton(productId, showMessage) {
+  const button = action("Сообщить о поступлении", "primary");
+  let subscribed = Boolean(account?.restock_subscriptions?.includes(productId));
+  const label = () => { button.textContent = subscribed ? "Отписаться от поступления" : "Сообщить о поступлении"; };
+  label();
+  button.disabled = Boolean(telegram?.initData);
+  Promise.resolve(loadAccount()).then(() => {
+    subscribed = Boolean(account?.restock_subscriptions?.includes(productId));
+    label();
+    button.disabled = false;
+  });
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      const result = await customerAction("restock", { product_id: productId, enabled: !subscribed });
+      subscribed = result.subscribed;
+      const subscriptions = (account?.restock_subscriptions ?? []).filter((id) => id !== productId);
+      if (subscribed) subscriptions.push(productId);
+      if (account) account.restock_subscriptions = subscriptions;
+      label();
+      showMessage(subscribed ? "Отправим одно сообщение в Telegram, когда товар появится." : "Подписка отменена.");
+    } catch (error) {
+      showMessage(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return button;
+}
+
 function loadAccount() {
-  if (preview || !telegram?.initData || accountRequest) return;
+  if (preview || !telegram?.initData || accountRequest) return accountRequest;
   accountError = "";
   accountRequest = request("account", { "X-Telegram-Init-Data": telegram.initData })
     .then((result) => { account = result; })
@@ -203,6 +291,7 @@ function loadAccount() {
       renderAccount();
     });
   renderAccount();
+  return accountRequest;
 }
 
 function panelMessage(title, text, button) {

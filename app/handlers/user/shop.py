@@ -4,6 +4,7 @@ from __future__ import annotations
 from app.core.filters import Callback, Command
 from app.core.keyboards import Keyboard, btn
 from app.core.router import Router
+from app.services.restock import RestockError, set_subscription
 from app.utils import fmt_money, h, plural
 
 router = Router("user-shop")
@@ -70,7 +71,15 @@ async def product_card(ctx, product: dict, qty: int = 1) -> tuple[str, Keyboard]
         )
         keyboard.row(btn(f"💳 Купить · {fmt_money(total)}", f"buy:{product_id}"))
     else:
-        keyboard.row(btn("🚫 Нет в наличии", "noop"))
+        if ctx.chat_id == ctx.user_id:
+            subscribed = await ctx.repo.db.fetchval(
+                "SELECT 1 FROM restock_subscriptions WHERE product_id = ? AND user_id = ?",
+                (product_id, ctx.user_id),
+            )
+            text = "🔕 Отписаться от поступления" if subscribed else "🔔 Сообщить о поступлении"
+            keyboard.row(btn(text, f"watch:{product_id}:{0 if subscribed else 1}"))
+        else:
+            keyboard.row(btn("🚫 Нет в наличии", "noop"))
     keyboard.row(btn("⬅️ Каталог", "m:shop"))
 
     description = product.get("description") or ""
@@ -89,7 +98,7 @@ async def product_card(ctx, product: dict, qty: int = 1) -> tuple[str, Keyboard]
     if stock:
         lines += ["", f"🧮 Итого за {qty} шт.: <b>{fmt_money(total)}</b>"]
     else:
-        lines += ["", "😔 Товар закончился — загляните позже или напишите в поддержку."]
+        lines += ["", "Товар закончился. Подпишитесь, чтобы узнать о поступлении."]
     return "\n".join(lines), keyboard
 
 
@@ -147,3 +156,21 @@ async def cb_qty(ctx) -> None:
     await ctx.fsm.update(product_id=int(product["id"]), qty=qty)
     text, keyboard = await product_card(ctx, product, qty)
     await ctx.show(text, keyboard)
+
+
+@router.callback(Callback("watch:"))
+async def cb_restock(ctx) -> None:
+    parts = (ctx.callback.data or "").split(":")
+    if ctx.chat_id != ctx.user_id or len(parts) != 3 or not parts[1].isascii() or not parts[1].isdigit() or len(parts[1]) > 18 or parts[2] not in {"0", "1"}:
+        await ctx.answer("Откройте карточку в личном чате с ботом.", alert=True)
+        return
+    product_id, enabled = int(parts[1]), parts[2] == "1"
+    try:
+        await set_subscription(ctx.app, ctx.user_id, product_id, enabled)
+    except RestockError as error:
+        await ctx.answer(str(error), alert=True)
+        return
+    await ctx.answer("Сообщим о поступлении" if enabled else "Подписка отменена")
+    product = await ctx.repo.get_product(product_id)
+    if product and product["is_active"]:
+        await ctx.show(*(await product_card(ctx, product)))

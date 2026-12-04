@@ -164,6 +164,9 @@ dialog[open]::backdrop { animation: dialog-backdrop 220ms ease-out both; }
 .dialog-facts { display: flex; flex-wrap: wrap; gap: 6px 15px; }
 .dialog-buy { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
 .dialog-buy strong { font-size: 23px; white-space: nowrap; }
+.promo-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
+.promo-form input { border: 1px solid var(--line); border-radius: 12px; padding: 8px 11px; min-width: 0; color: var(--ink); background: #f6faff; }
+.promo-form .dialog-support { grid-column: 1 / -1; justify-self: start; padding-top: 0; }
 .dialog-support { min-height: 43px; padding: 9px 0 0; border: 0; background: none; color: var(--blue-deep); text-align: left; text-decoration: underline; text-underline-offset: 3px; font-size: 13px; font-weight: 680; }
 .toast { z-index: 3; position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 28px); padding: 11px 15px; border: 1px solid #446195; border-radius: 11px; color: white; background: #142f5a; font-size: 14px; box-shadow: 0 6px 16px #0e234442; }
 @media (max-width: 900px) {
