@@ -4,8 +4,10 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 BASE_DIR = Path(__file__).resolve().parent
+DEFAULT_SHOP_DOMAIN = "baltikamarket.bothost.tech"
 
 try:  # python-dotenv есть в зависимостях, но бот должен работать и без него
     from dotenv import load_dotenv
@@ -44,6 +46,22 @@ def _env_ids(name: str) -> tuple[int, ...]:
         except ValueError:
             continue
     return tuple(dict.fromkeys(ids))
+
+
+def _mini_app_url() -> str:
+    hosted = bool(_env("BOT_ID") or _env("PORT"))
+    fallback = DEFAULT_SHOP_DOMAIN if hosted else ""
+    for candidate in (_env("MINI_APP_URL"), _env("DOMAIN"), fallback):
+        if not candidate or any(char.isspace() for char in candidate):
+            continue
+        try:
+            url = urlsplit(candidate if "://" in candidate else "https://" + candidate)
+            if url.scheme in ("http", "https") and url.hostname and url.username is None:
+                path = "/miniapp/" if url.path in ("", "/") else url.path
+                return url._replace(scheme="https", path=path).geturl()
+        except ValueError:
+            continue
+    return ""
 
 
 @dataclass(frozen=True)
@@ -125,6 +143,8 @@ def load_config() -> Config:
     if mode not in {"polling", "webhook"}:
         mode = "polling"
 
+    mini_app_url = _mini_app_url()
+    default_port = 3000 if mini_app_url else 8080
     cfg = Config(
         bot_token=_env("BOT_TOKEN"),
         admin_ids=_env_ids("ADMIN_IDS"),
@@ -137,8 +157,8 @@ def load_config() -> Config:
         webhook_path=_env("WEBHOOK_PATH", "/tg"),
         webhook_secret=_env("WEBHOOK_SECRET", "change-me"),
         webhook_host=_env("WEBHOOK_HOST", "0.0.0.0"),
-        webhook_port=_env_int("PORT", _env_int("WEBHOOK_PORT", 8080)),
-        mini_app_url=_env("MINI_APP_URL"),
+        webhook_port=_env_int("PORT", _env_int("WEBHOOK_PORT", default_port)),
+        mini_app_url=mini_app_url,
         telegram_api_base=_env("TELEGRAM_API_BASE", "https://api.telegram.org"),
         crypto_token=_env("CRYPTO_PAY_TOKEN"),
         crypto_api_base=_env("CRYPTO_PAY_API_BASE", "https://pay.crypt.bot/api"),

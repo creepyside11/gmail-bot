@@ -74,7 +74,6 @@ class Application:
         log.info("Приложение готово, обработчиков: %s", self.router.handlers_count)
 
     async def _configure_telegram_menu(self) -> None:
-        await self._register_commands()
         if self.config.mini_app_url:
             try:
                 await self.api.call("setChatMenuButton", menu_button={
@@ -82,8 +81,10 @@ class Application:
                     "text": "Магазин",
                     "web_app": {"url": self.config.mini_app_url},
                 })
+                log.info("Кнопка «Магазин» добавлена в меню Telegram")
             except TelegramError as error:
                 log.warning("Не удалось установить кнопку магазина: %s", error)
+        await self._register_commands()
 
     async def shutdown(self) -> None:
         self._stop.set()

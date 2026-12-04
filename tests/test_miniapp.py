@@ -4,11 +4,35 @@ import json
 from dataclasses import replace
 from urllib.parse import urlencode
 
+import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from app.utils import now_ts
 from app.webhook import WebhookServer
+from config import load_config
 from tests.conftest import make_message
+
+
+@pytest.mark.parametrize(("values", "url", "port"), [
+    ({"DOMAIN": "baltikamarket.bothost.tech"}, "https://baltikamarket.bothost.tech/miniapp/", 3000),
+    ({"PORT": "3100"}, "https://baltikamarket.bothost.tech/miniapp/", 3100),
+    (
+        {"DOMAIN": "baltikamarket.bothost.tech", "PORT": "3100", "MINI_APP_URL": "https://shop.example/miniapp/"},
+        "https://shop.example/miniapp/",
+        3100,
+    ),
+    ({}, "", 8080),
+])
+def test_miniapp_configuration(monkeypatch, values, url, port):
+    for key in ("DOMAIN", "MINI_APP_URL", "BOT_ID", "PORT", "WEBHOOK_PORT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("BOT_TOKEN", "test:token")
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+
+    config = load_config()
+    assert config.mini_app_url == url
+    assert config.webhook_port == port
 
 
 def signed_init_data(user_id, token, *, age=0):
